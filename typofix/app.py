@@ -55,7 +55,7 @@ class Controller:
         self.current_app = ""
         self.last_app = ""  # last app in front that isn't TypoFix itself (for the tray)
         self.last_app_hwnd = 0
-        self._was_active: bool | None = None
+        self._icon_state: str | None = None
 
         self.popup = Popup(root, self.settings.popup_seconds)
         self.password = apps.PasswordWatcher()
@@ -71,7 +71,7 @@ class Controller:
         self.tray.start()
         self.root.after(30, self._pump_ui)
         self.root.after(AUTOSAVE_MS, self._autosave)
-        self.ui.put(lambda: self.tray.refresh(True))
+        self.ui.put(self.tray.refresh)
 
     def quit(self) -> None:
         self.ui.put(self._shutdown)
@@ -100,17 +100,17 @@ class Controller:
                 else:
                     threading.Thread(target=self._hotkey_undo, daemon=True).start()
                 return True
-            active = self._active()
-            if active != self._was_active:
-                self._was_active = active
-                self.ui.put(lambda a=active: self.tray.refresh(a))
-            if not active:
+            state = self.icon_state()
+            if state != self._icon_state:
+                self._icon_state = state
+                self.ui.put(self.tray.refresh)
+            if not self._active():
                 self.tracker.on_reset()
                 return False
             if isinstance(kind, Char):
                 self.tracker.on_char(kind.c)
             elif isinstance(kind, Poison):
-                self.tracker.on_poison()
+                self.tracker.on_poison(kind.c)
             elif isinstance(kind, Reset):
                 self.tracker.on_reset()
             elif isinstance(kind, Backspace):
@@ -149,13 +149,23 @@ class Controller:
         if hwnd and not apps.is_own_window(hwnd):
             self.last_app = self.current_app
             self.last_app_hwnd = hwnd
+        self._apply_mode()
+
+    def _apply_mode(self) -> None:
+        self.tracker.code_mode = self.settings.app_mode(self.current_app) == "code"
+
+    def icon_state(self) -> str:
+        """'normal', 'code' or 'off' for the app last in front (drives the tray icon)."""
+        if not self.settings.enabled:
+            return "off"
+        return self.settings.app_mode(self.last_app) if self.last_app else "normal"
 
     def _active(self) -> bool:
         return (
             self.settings.enabled
             and bool(self.current_app)
             and not apps.is_own_window(self.fg_hwnd)
-            and not self.settings.is_app_disabled(self.current_app)
+            and self.settings.app_mode(self.current_app) != "off"
             and not self.password.is_password
         )
 
@@ -178,7 +188,7 @@ class Controller:
         never = item.fix.spelling_changed and self.learned.record_undo(item.fix.original, item.fix.fixed)
         if never:
             self.ui.put(lambda: self._message(f"OK, I won't fix “{item.fix.original}” again."))
-        self.ui.put(lambda: self.tray.refresh(self._active()))
+        self.ui.put(self.tray.refresh)
 
     # UI thread ----------------------------------------------------------------
     def _pump_ui(self) -> None:
@@ -205,7 +215,7 @@ class Controller:
     def _show_fix(self, item: HistoryItem) -> None:
         x, y = self._popup_anchor()
         self.popup.show_fix(item.fix.typed, item.fix.shown, x, y, lambda: self.undo_item(item))
-        self.tray.refresh(self._active())
+        self.tray.refresh()
 
     def _message(self, text: str) -> None:
         x, y = self._popup_anchor()
@@ -270,9 +280,7 @@ class Controller:
             self.settings.enabled = not self.settings.enabled
             self.tracker.on_reset()
             self._save_settings()
-            active = self._active()
-            self._was_active = active
-        self.ui.put(lambda: self.tray.refresh(active))
+        self.ui.put(self.tray.refresh)
         self.ui.put(lambda: self._message("TypoFix paused" if self.paused else "TypoFix on"))
 
     def toggle_contractions(self) -> None:
@@ -280,25 +288,25 @@ class Controller:
             self.settings.fix_contractions = not self.settings.fix_contractions
             self.engine.fix_contractions = self.settings.fix_contractions
             self._save_settings()
-        self.ui.put(lambda: self.tray.refresh(self._active()))
+        self.ui.put(self.tray.refresh)
 
     def toggle_capitalize(self) -> None:
         with self.lock:
             self.settings.capitalize_sentences = not self.settings.capitalize_sentences
             self.tracker.capitalize_sentences = self.settings.capitalize_sentences
             self._save_settings()
-        self.ui.put(lambda: self.tray.refresh(self._active()))
+        self.ui.put(self.tray.refresh)
 
-    def toggle_last_app(self) -> None:
+    def set_last_app_mode(self, mode: str) -> None:
         with self.lock:
             app = self.last_app
             if not app:
                 return
-            disabled = not self.settings.is_app_disabled(app)
-            self.settings.set_app_disabled(app, disabled)
+            self.settings.set_app_mode(app, mode)
             self._save_settings()
-            self._was_active = None
-        self.ui.put(lambda: self.tray.refresh(not disabled and self.settings.enabled))
+            self.tracker.on_reset()
+            self._apply_mode()
+        self.ui.put(self.tray.refresh)
 
     def toggle_startup(self) -> None:
         import winreg
@@ -319,7 +327,7 @@ class Controller:
                         pass
             self.settings.start_with_windows = on
             self._save_settings()
-        self.ui.put(lambda: self.tray.refresh(self._active()))
+        self.ui.put(self.tray.refresh)
 
     def open_data_folder(self) -> None:
         os.startfile(self.dir)

@@ -40,9 +40,14 @@ def test_boundaries(vk, shift, ending):
     assert k(vk, shift=shift) == Boundary(ending)
 
 
-@pytest.mark.parametrize("vk, shift", [(ord("5"), False), (0xBF, False), (0xBD, True), (0x61, False), (0xBB, False)])
+@pytest.mark.parametrize("vk, shift", [(ord("5"), False), (0xBD, True), (0x61, False), (0xBB, False)])
 def test_poison(vk, shift):
     assert k(vk, shift=shift) == Poison()
+
+
+def test_comment_characters_are_reported():
+    assert k(ord("3"), shift=True) == Poison("#")
+    assert k(0xBF) == Poison("/")
 
 
 def test_backspace():

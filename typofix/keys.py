@@ -24,7 +24,12 @@ class Backspace:
 
 @dataclass(frozen=True)
 class Poison:
-    """A character that makes the current word not-a-word (digit, symbol)."""
+    """A character that makes the current word not-a-word (digit, symbol).
+
+    `c` is set for the characters code mode cares about: "#" and "/".
+    """
+
+    c: str = ""
 
 
 @dataclass(frozen=True)
@@ -56,7 +61,7 @@ _OEM = {
     0xBC: ("b:,", "p"),
     0xBD: ("b:-", "p"),
     0xBE: ("b:.", "p"),
-    0xBF: ("p", "b:?"),
+    0xBF: ("p:/", "b:?"),
     0xDE: ("c:'", 'b:"'),
 }
 _SHIFTED_DIGITS = {ord("1"): "!", ord("9"): "(", ord("0"): ")"}
@@ -83,6 +88,8 @@ def classify(vk: int, shift: bool, caps: bool, ctrl: bool, alt: bool, win: bool)
     if 0x30 <= vk <= 0x39:
         if shift and vk in _SHIFTED_DIGITS:
             return Boundary(_SHIFTED_DIGITS[vk])
+        if shift and vk == ord("3"):
+            return Poison("#")
         return Poison()
     if vk in _OEM:
         spec = _OEM[vk][1 if shift else 0]
@@ -90,7 +97,7 @@ def classify(vk: int, shift: bool, caps: bool, ctrl: bool, alt: bool, win: bool)
             return Boundary(spec[2:])
         if spec.startswith("c:"):
             return Char(spec[2:])
-        return Poison()
+        return Poison(spec[2:])
     if vk in (0xBB, 0xC0, 0xDB, 0xDC, 0xDD, 0xE2) or 0x60 <= vk <= 0x6F:
         return Poison()  # = ` [ ] \ and numpad
     return Reset()  # arrows, Home/End, Delete, Esc, F-keys, anything unknown

@@ -260,3 +260,117 @@ def test_closing_quote_keeps_sentence_end():
     type_word(t, "then")
     edit, _ = t.on_boundary(" ")
     assert edit.text == "Then "
+
+
+# --- code mode -----------------------------------------------------------------
+
+
+def make_code():
+    t, words = make()
+    t.code_mode = True
+    t.on_reset()
+    t.on_boundary("\n")  # a fresh line: we know where we are
+    return t, words
+
+
+def test_code_mode_ignores_code():
+    t, words = make_code()
+    type_word(t, "x")
+    t.on_boundary(" ")
+    t.on_poison()  # "="
+    t.on_boundary(" ")
+    type_word(t, "teh")
+    assert t.on_boundary("\n") is None
+    assert words == []  # identifiers aren't learned
+
+
+def test_code_mode_fixes_hash_comment():
+    t, words = make_code()
+    t.on_poison("#")
+    t.on_boundary(" ")
+    type_word(t, "fix")
+    t.on_boundary(" ")
+    type_word(t, "teh")
+    edit, _ = t.on_boundary(" ")
+    assert edit == Edit(3, "the ")
+
+
+def test_code_mode_fixes_slash_comment_after_code():
+    t, _ = make_code()
+    type_word(t, "foo")
+    t.on_boundary("(")
+    t.on_boundary(")")
+    t.on_boundary(";")
+    t.on_boundary(" ")
+    t.on_poison("/")
+    t.on_poison("/")
+    t.on_boundary(" ")
+    type_word(t, "teh")
+    edit, _ = t.on_boundary("\n")  # single word then Enter is fine inside a comment
+    assert edit == Edit(3, "the\n")
+
+
+def test_code_mode_comment_ends_at_newline():
+    t, _ = make_code()
+    t.on_poison("#")
+    t.on_boundary(" ")
+    type_word(t, "ok")
+    t.on_boundary("\n")
+    type_word(t, "teh")
+    assert t.on_boundary(" ") is None
+
+
+def test_code_mode_url_is_not_a_comment():
+    t, _ = make_code()
+    type_word(t, "http")
+    t.on_boundary(":")
+    t.on_poison("/")
+    t.on_poison("/")
+    type_word(t, "exmaple")
+    assert t.on_boundary(".") is None
+
+
+def test_code_mode_hash_inside_word_is_not_a_comment():
+    t, _ = make_code()
+    t.on_boundary('"')
+    t.on_poison("#")
+    type_word(t, "fff")
+    t.on_boundary('"')
+    t.on_boundary(" ")
+    type_word(t, "teh")
+    assert t.on_boundary(" ") is None
+
+
+def test_code_mode_unknown_line_after_reset():
+    t, _ = make_code()
+    t.on_reset()  # clicked somewhere: might be inside a comment or not
+    t.on_poison("#")
+    t.on_boundary(" ")
+    type_word(t, "teh")
+    assert t.on_boundary(" ") is None
+
+
+def test_code_mode_skips_attribute_and_call_words_in_comments():
+    t, _ = make_code()
+    t.on_poison("#")
+    t.on_boundary(" ")
+    type_word(t, "see")
+    t.on_boundary(" ")
+    type_word(t, "foo")
+    t.on_boundary(".")
+    type_word(t, "teh")  # foo.teh: an attribute
+    assert t.on_boundary(" ") is None
+    type_word(t, "teh")
+    assert t.on_boundary("(") is None  # teh(): a call
+
+
+def test_code_mode_no_capitals_in_comments():
+    t, _ = make_code()
+    t.capitalize_sentences = True
+    t.on_poison("#")
+    t.on_boundary(" ")
+    type_word(t, "done")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    type_word(t, "next")
+    assert t.on_boundary(" ") is None

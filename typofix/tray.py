@@ -10,7 +10,8 @@ from PIL import Image, ImageDraw, ImageFont
 if TYPE_CHECKING:
     from typofix.app import Controller
 
-GREEN, GREY = (46, 160, 67), (130, 138, 145)
+GREEN, BLUE, GREY = (46, 160, 67), (56, 132, 230), (130, 138, 145)
+STATE_TEXT = {"normal": "on", "code": "code mode, comments only", "off": "off"}
 
 
 def make_icon(color: tuple[int, int, int]) -> Image.Image:
@@ -28,8 +29,8 @@ def make_icon(color: tuple[int, int, int]) -> Image.Image:
 class Tray:
     def __init__(self, controller: "Controller"):
         self.c = controller
-        self._icons = {True: make_icon(GREEN), False: make_icon(GREY)}
-        self.icon = pystray.Icon("TypoFix", self._icons[True], "TypoFix", menu=self._menu())
+        self._icons = {"normal": make_icon(GREEN), "code": make_icon(BLUE), "off": make_icon(GREY)}
+        self.icon = pystray.Icon("TypoFix", self._icons["normal"], "TypoFix", menu=self._menu())
 
     def start(self) -> None:
         threading.Thread(target=self.icon.run, name="typofix-tray", daemon=True).start()
@@ -37,11 +38,13 @@ class Tray:
     def stop(self) -> None:
         self.icon.stop()
 
-    def refresh(self, active: bool) -> None:
-        self.icon.icon = self._icons[active]
-        app = self.c.last_app or "this app"
-        state = "on" if active else "off"
-        self.icon.title = f"TypoFix ({state} in {app})"
+    def refresh(self) -> None:
+        state = self.c.icon_state()
+        self.icon.icon = self._icons[state]
+        if self.c.paused:
+            self.icon.title = "TypoFix (paused)"
+        else:
+            self.icon.title = f"TypoFix ({STATE_TEXT[state]} in {self.c.last_app or 'this app'})"
         try:
             self.icon.update_menu()
         except Exception:
@@ -53,7 +56,11 @@ class Tray:
         Item = pystray.MenuItem
         return pystray.Menu(
             Item(lambda _i: "Resume" if c.paused else "Pause everywhere  (Ctrl+Alt+P)", lambda: c.toggle_pause()),
-            Item(lambda _i: self._app_label(), lambda: c.toggle_last_app(), enabled=lambda _i: bool(c.last_app)),
+            Item(lambda _i: f"In {c.last_app or 'current app'}", pystray.Menu(
+                self._mode_item("Normal", "normal"),
+                self._mode_item("Code mode (comments only)", "code"),
+                self._mode_item("Off", "off"),
+            ), enabled=lambda _i: bool(c.last_app)),
             Item("Recent fixes", pystray.Menu(self._history_items)),
             pystray.Menu.SEPARATOR,
             Item("Fix contractions (dont → don't)", lambda: c.toggle_contractions(),
@@ -66,12 +73,14 @@ class Tray:
             Item("Quit", lambda: c.quit()),
         )
 
-    def _app_label(self) -> str:
-        app = self.c.last_app
-        if not app:
-            return "Disable for current app"
-        verb = "Enable" if self.c.settings.is_app_disabled(app) else "Disable"
-        return f"{verb} for {app}"
+    def _mode_item(self, label: str, mode: str) -> pystray.MenuItem:
+        c = self.c
+        return pystray.MenuItem(
+            label,
+            lambda: c.set_last_app_mode(mode),
+            checked=lambda _i: bool(c.last_app) and c.settings.app_mode(c.last_app) == mode,
+            radio=True,
+        )
 
     def _history_items(self) -> tuple:
         Item = pystray.MenuItem

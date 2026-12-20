@@ -63,14 +63,27 @@ class Tracker:
         self.capitalize_sentences = True
         self._sentence_ended = False  # last word ended with . ! ? (waiting for a space)
         self._sentence_start = False  # the next word starts a sentence
+        # Code mode (editors): only words in a # or // comment are corrected.
+        self.code_mode = False
+        self._line_known = False  # typed this line since a newline, no cursor jumps
+        self._in_comment = False
+        self._after_space = False  # last thing typed was whitespace or a line start
+        self._slash_pending = False  # a "/" that could start "//"
+        self._tight = False  # last boundary was . ( - : with no space after it
 
     def on_char(self, c: str) -> None:
         self.fresh = False
         self.buf.append(c)
+        self._after_space = self._slash_pending = False
 
-    def on_poison(self) -> None:
+    def on_poison(self, c: str = "") -> None:
         self.fresh = False
         self.poisoned = True
+        if self._line_known and not self._in_comment:
+            if (c == "#" and self._after_space) or (c == "/" and self._slash_pending):
+                self._in_comment = True
+        self._slash_pending = c == "/" and self._after_space
+        self._after_space = False
 
     def on_reset(self) -> None:
         self.fresh = False
@@ -78,6 +91,8 @@ class Tracker:
         self.poisoned = False
         self.since_reset = 0
         self._sentence_ended = self._sentence_start = False
+        self._line_known = self._in_comment = False
+        self._after_space = self._slash_pending = self._tight = False
 
     def on_backspace(self) -> tuple[Edit, Fix] | None:
         if self.fresh and not self.buf:
@@ -112,10 +127,21 @@ class Tracker:
         else:
             self._sentence_ended = self._sentence_start = False  # "..." or other punctuation
 
+    def _update_code_line(self, ending: str) -> None:
+        if ending == "\n":
+            self._line_known = True
+            self._in_comment = False
+        self._after_space = ending in (" ", "\t", "\n")
+        self._slash_pending = False
+        self._tight = ending in (".", "(", "-", ":")
+
     def on_boundary(self, ending: str) -> tuple[Edit, Fix] | None:
         word = "".join(self.buf)
         poisoned = self.poisoned
-        starts_sentence = self._sentence_start
+        starts_sentence = self._sentence_start and not self.code_mode
+        in_comment = self._in_comment
+        after_tight = self._tight
+        self._update_code_line(ending)
         self.buf.clear()
         self.poisoned = False
         self.fresh = False
@@ -127,7 +153,10 @@ class Tracker:
         self.since_reset = 0 if ending in _FIELD_ENDINGS else self.since_reset + 1
         if poisoned or not core:
             return None
-        if first_in_field and ending in _FIELD_ENDINGS:
+        if self.code_mode:
+            if not in_comment or after_tight or ending == "(":
+                return None  # code, or foo.bar / bar() inside a comment
+        elif first_in_field and ending in _FIELD_ENDINGS:
             return None  # likely a username, password or one-word entry
 
         lead = word[: len(word) - len(word.lstrip("'"))]

@@ -1,4 +1,4 @@
-from typofix.settings import Settings, load_settings, save_settings, DEFAULT_DISABLED_APPS
+from typofix.settings import DEFAULT_CODE_APPS, DEFAULT_DISABLED_APPS, Settings, load_settings, save_settings
 
 
 def test_round_trip(tmp_path):
@@ -12,8 +12,9 @@ def test_missing_file_gives_defaults(tmp_path):
     s = load_settings(tmp_path / "nope.json")
     assert s.enabled is True
     assert s.popup_seconds == 4.0
-    assert "code.exe" in s.disabled_apps
     assert s.disabled_apps == list(DEFAULT_DISABLED_APPS)
+    assert "code.exe" in s.code_apps and "code.exe" not in s.disabled_apps
+    assert "windowsterminal.exe" in s.disabled_apps
 
 
 def test_corrupt_file_gives_defaults(tmp_path):
@@ -53,3 +54,31 @@ def test_save_falls_back_when_rename_fails(tmp_path, monkeypatch):
     save_settings(Settings(popup_seconds=7.0), p)
     assert load_settings(p).popup_seconds == 7.0
     assert not (tmp_path / "settings.tmp").exists()
+
+
+def test_app_modes():
+    s = Settings()
+    assert s.app_mode("Code.exe") == "code"
+    assert s.app_mode("pwsh.exe") == "off"
+    assert s.app_mode("notepad.exe") == "normal"
+    s.set_app_mode("notepad.exe", "code")
+    assert s.app_mode("notepad.exe") == "code"
+    s.set_app_mode("code.exe", "off")
+    assert s.app_mode("code.exe") == "off"
+    assert "code.exe" not in s.code_apps
+    s.set_app_mode("code.exe", "normal")
+    assert s.app_mode("code.exe") == "normal"
+
+
+def test_old_settings_move_ides_from_off_to_code_mode(tmp_path):
+    p = tmp_path / "settings.json"
+    old = {"enabled": True, "disabled_apps": ["code.exe", "pycharm64.exe", "cmd.exe", "myeditor.exe"]}
+    import json
+
+    p.write_text(json.dumps(old), encoding="utf-8")
+    s = load_settings(p)
+    assert s.app_mode("code.exe") == "code"
+    assert s.app_mode("pycharm64.exe") == "code"
+    assert s.app_mode("cmd.exe") == "off"
+    assert s.app_mode("myeditor.exe") == "off"  # added by the user: kept off
+    assert s.version == 2
