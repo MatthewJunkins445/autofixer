@@ -1,0 +1,84 @@
+# TypoFix
+
+Adaptive autocorrect for Windows that works in every app. It fixes clear typos
+as you type (`bceuase` + space becomes `because `) with no approval step, learns
+how you type, and lets you undo any fix. Turn it off per app so it never
+touches code in VS Code or commands in a terminal.
+
+## Run it
+
+```bash
+pip install -e .
+```
+
+```bash
+python -m typofix
+```
+
+A green **T** appears in the system tray. Use `pythonw -m typofix` to run it
+without a console window, or tick **Start with Windows** in the tray menu.
+
+## Undo a fix
+
+| How | When it works |
+| --- | --- |
+| **Backspace** right after the fix | Every app. Puts back what you typed and keeps the space. |
+| **Undo** in the popup near your text | Every app while the fix is the last thing you typed. After you've kept typing, apps whose text Windows can edit (Notepad, Word, most browsers, standard text boxes). |
+| **Ctrl+Alt+Z** | Undoes the most recent fix (same rules as the popup). |
+| Tray ▸ **Recent fixes** | The last 20 fixes: *Undo* or *Never fix this word*. |
+
+When an older fix can't be edited in that app, TypoFix says so and stops
+fixing that word instead.
+
+## How it learns
+
+- A word it doesn't know that you type and keep **3 times** becomes yours
+  (names, slang, jargon) and is never corrected.
+- Words you use often win close calls.
+- Undo the same typo **twice** and it's never fixed again.
+- A fix you've kept twice is applied even when the dictionary alone would be unsure.
+
+## When it stays out of the way
+
+- **Paused:** tray ▸ *Pause everywhere* or **Ctrl+Alt+P**.
+- **Per app:** tray ▸ *Disable for code.exe* (whatever app you were last in).
+  Off by default in VS Code, Cursor, Visual Studio, JetBrains IDEs, Notepad++,
+  Sublime, Windows Terminal, PowerShell, cmd and Git Bash.
+- **Password fields** are never touched.
+- **One-word entries** ended with Enter or Tab right after you click into a
+  field (usernames, passwords, search boxes) are left alone.
+- Words with digits, ALL-CAPS, mixed case like `iPhone`, words of 1–2 letters,
+  and anything it's unsure about (`wierd` could be *weird* or *wired*).
+
+## Privacy
+
+Everything stays on your PC in `%APPDATA%\TypoFix\`:
+
+- `settings.json`: your settings.
+- `learned.json`: word counts, typo→fix counts and the never-fix list. There's
+  no keystroke log and no sentences, and nothing is sent anywhere.
+- `typofix.log`: errors only, never the words you type.
+
+Because it watches the keyboard system-wide, some antivirus tools may warn
+about it. That's the same kind of hook autocorrect and hotkey tools use.
+
+## Limits
+
+- English and the US keyboard layout only.
+- Apps running as administrator can't be corrected unless TypoFix also runs as
+  administrator.
+- Fixes single words only; there's no grammar checking.
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+```
+
+```bash
+python -m pytest
+```
+
+The core (`engine`, `learning`, `tracker`, `keys`, `settings`) is plain Python
+and unit-tested. `keyboard`, `apps`, `uia_undo`, `popup` and `tray` talk to
+Windows. Design: `docs/superpowers/specs/`. Build plan: `docs/superpowers/plans/`.

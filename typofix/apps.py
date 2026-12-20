@@ -1,0 +1,203 @@
+"""Which app is in front, where the text cursor is, and whether it's a password field."""
+from __future__ import annotations
+
+import ctypes
+import logging
+import os
+import threading
+import time
+from ctypes import wintypes
+
+log = logging.getLogger(__name__)
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+GWL_STYLE = -16
+ES_PASSWORD = 0x20
+
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.GetWindowLongW.restype = wintypes.LONG
+user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+user32.IsWindow.argtypes = [wintypes.HWND]
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+OWN_PID = os.getpid()
+
+
+class GUITHREADINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("flags", wintypes.DWORD),
+        ("hwndActive", wintypes.HWND),
+        ("hwndFocus", wintypes.HWND),
+        ("hwndCapture", wintypes.HWND),
+        ("hwndMenuOwner", wintypes.HWND),
+        ("hwndMoveSize", wintypes.HWND),
+        ("hwndCaret", wintypes.HWND),
+        ("rcCaret", wintypes.RECT),
+    ]
+
+
+user32.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(GUITHREADINFO)]
+
+_name_cache: dict[int, tuple[int, str]] = {}
+
+
+def foreground_hwnd() -> int:
+    return user32.GetForegroundWindow() or 0
+
+
+def window_pid(hwnd: int) -> int:
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def process_name(hwnd: int) -> str:
+    """Lower-case exe name (e.g. 'code.exe') of the window's process; '' if unknown."""
+    if not hwnd:
+        return ""
+    pid = window_pid(hwnd)
+    cached = _name_cache.get(hwnd)
+    if cached and cached[0] == pid:
+        return cached[1]
+    name = ""
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if h:
+        try:
+            size = wintypes.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                name = os.path.basename(buf.value).lower()
+        finally:
+            kernel32.CloseHandle(h)
+    if len(_name_cache) > 500:
+        _name_cache.clear()
+    _name_cache[hwnd] = (pid, name)
+    return name
+
+
+def is_own_window(hwnd: int) -> bool:
+    return bool(hwnd) and window_pid(hwnd) == OWN_PID
+
+
+def _gui_info(hwnd: int) -> GUITHREADINFO | None:
+    tid = user32.GetWindowThreadProcessId(hwnd, None)
+    info = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
+    if not user32.GetGUIThreadInfo(tid, ctypes.byref(info)):
+        return None
+    return info
+
+
+def focused_hwnd() -> int:
+    """The control with keyboard focus in the foreground app."""
+    hwnd = foreground_hwnd()
+    info = _gui_info(hwnd) if hwnd else None
+    return (info.hwndFocus or 0) if info else 0
+
+
+def class_name(hwnd: int) -> str:
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, buf, 256)
+    return buf.value
+
+
+def caret_screen_pos() -> tuple[int, int] | None:
+    """Bottom-left of the system caret in screen pixels, if the app exposes one."""
+    hwnd = foreground_hwnd()
+    info = _gui_info(hwnd) if hwnd else None
+    if not info or not info.hwndCaret:
+        return None
+    pt = wintypes.POINT(info.rcCaret.left, info.rcCaret.bottom)
+    if not user32.ClientToScreen(info.hwndCaret, ctypes.byref(pt)):
+        return None
+    if pt.x == 0 and pt.y == 0:
+        return None
+    return pt.x, pt.y
+
+
+def window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
+    r = wintypes.RECT()
+    if hwnd and user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return r.left, r.top, r.right, r.bottom
+    return None
+
+
+def bring_to_front(hwnd: int) -> bool:
+    if not hwnd or not user32.IsWindow(hwnd):
+        return False
+    if foreground_hwnd() == hwnd:
+        return True
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.1)
+    return foreground_hwnd() == hwnd
+
+
+def _win32_password_focus(hwnd: int) -> bool:
+    info = _gui_info(hwnd)
+    if not info or not info.hwndFocus:
+        return False
+    cls = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(info.hwndFocus, cls, 64)
+    if "edit" not in cls.value.lower():
+        return False
+    return bool(user32.GetWindowLongW(info.hwndFocus, GWL_STYLE) & ES_PASSWORD)
+
+
+class PasswordWatcher:
+    """Checks every 300 ms whether the focused field is a password field.
+
+    Runs on its own thread so the keyboard hook never waits on another app.
+    """
+
+    def __init__(self, interval: float = 0.3):
+        self.interval = interval
+        self.is_password = False
+        self._stop = threading.Event()
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="typofix-password", daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        try:
+            import uiautomation as auto
+        except Exception:
+            auto = None
+            log.warning("uiautomation unavailable; using Win32 password check only")
+        init = auto.UIAutomationInitializerInThread() if auto else None
+        try:
+            while not self._stop.is_set():
+                self.is_password = self._check(auto)
+                self._stop.wait(self.interval)
+        finally:
+            if init is not None:
+                del init
+
+    def _check(self, auto) -> bool:
+        hwnd = foreground_hwnd()
+        if not hwnd:
+            return False
+        try:
+            if _win32_password_focus(hwnd):
+                return True
+            if auto is not None:
+                ctrl = auto.GetFocusedControl()
+                if ctrl is not None and ctrl.IsPassword:
+                    return True
+        except Exception:
+            log.debug("password check failed", exc_info=True)
+        return False

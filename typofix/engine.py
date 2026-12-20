@@ -142,8 +142,8 @@ class Engine:
         if len(scored) > 1 and scored[0][0] - scored[1][0] < MARGIN:
             return None
         best = scored[0][1]
-        if self.learned.pair_strength(w, best) < 0:
-            return None  # you undid this exact fix before
+        if self.learned.pair_strength(w, best) <= -2:
+            return None  # you've undone this exact fix more often than you kept it
         return best
 
 

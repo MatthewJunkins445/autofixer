@@ -1,0 +1,364 @@
+"""Wires the pieces together and runs TypoFix."""
+from __future__ import annotations
+
+import ctypes
+import logging
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+from collections import deque
+from dataclasses import dataclass, field
+
+from typofix import apps, keyboard, uia_undo
+from typofix.engine import Engine, load_default_freq
+from typofix.keys import Backspace, Boundary, Char, Hotkey, KeyKind, Poison, Reset
+from typofix.learning import Learned
+from typofix.popup import Popup
+from typofix.settings import Settings, data_dir, load_settings, save_settings
+from typofix.tracker import Fix, Tracker
+
+log = logging.getLogger("typofix")
+
+HISTORY_SIZE = 20
+AUTOSAVE_MS = 30_000
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+@dataclass
+class HistoryItem:
+    fix: Fix
+    hwnd: int
+    app: str
+    when: float = field(default_factory=time.time)
+    undone: bool = False
+
+
+class Controller:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.dir = data_dir()
+        self.settings_path = self.dir / "settings.json"
+        self.learned_path = self.dir / "learned.json"
+        self.settings: Settings = load_settings(self.settings_path)
+        self.learned = Learned.load(self.learned_path)
+        self.engine = Engine(load_default_freq(), self.learned)
+        self.tracker = Tracker(self.engine.suggest, self._record_word)
+        self.history: deque[HistoryItem] = deque(maxlen=HISTORY_SIZE)
+        self.lock = threading.RLock()
+        self.ui: queue.Queue = queue.Queue()
+
+        self.fg_hwnd = 0
+        self.current_app = ""
+        self.last_app = ""  # last app in front that isn't TypoFix itself (for the tray)
+        self.last_app_hwnd = 0
+        self._was_active: bool | None = None
+
+        self.popup = Popup(root, self.settings.popup_seconds)
+        self.password = apps.PasswordWatcher()
+        self.hook = keyboard.KeyboardHook(self.on_key, self.on_click)
+        from typofix.tray import Tray
+
+        self.tray = Tray(self)
+
+    # lifecycle --------------------------------------------------------------
+    def start(self) -> None:
+        self.password.start()
+        self.hook.start()
+        self.tray.start()
+        self.root.after(30, self._pump_ui)
+        self.root.after(AUTOSAVE_MS, self._autosave)
+        self.ui.put(lambda: self.tray.refresh(True))
+
+    def quit(self) -> None:
+        self.ui.put(self._shutdown)
+
+    def _shutdown(self) -> None:
+        self.hook.stop()
+        self.password.stop()
+        self._save()
+        try:
+            self.tray.stop()
+        finally:
+            self.root.quit()
+
+    @property
+    def paused(self) -> bool:
+        return not self.settings.enabled
+
+    # called on the hook thread -------------------------------------------------
+    def on_key(self, kind: KeyKind) -> bool:
+        with self.lock:
+            self._check_foreground()
+            if isinstance(kind, Hotkey):
+                keyboard.send_mask_key()
+                if kind.name == "pause":
+                    self.ui.put(self.toggle_pause)
+                else:
+                    threading.Thread(target=self._hotkey_undo, daemon=True).start()
+                return True
+            active = self._active()
+            if active != self._was_active:
+                self._was_active = active
+                self.ui.put(lambda a=active: self.tray.refresh(a))
+            if not active:
+                self.tracker.on_reset()
+                return False
+            if isinstance(kind, Char):
+                self.tracker.on_char(kind.c)
+            elif isinstance(kind, Poison):
+                self.tracker.on_poison()
+            elif isinstance(kind, Reset):
+                self.tracker.on_reset()
+            elif isinstance(kind, Backspace):
+                result = self.tracker.on_backspace()
+                if result:
+                    edit, fix = result
+                    keyboard.send_edit(edit)
+                    self._after_undo(self._latest_item(fix))
+                    return True
+            elif isinstance(kind, Boundary):
+                result = self.tracker.on_boundary(kind.ending)
+                if result:
+                    edit, fix = result
+                    keyboard.send_edit(edit)
+                    item = HistoryItem(fix, self.fg_hwnd, self.current_app)
+                    self.history.appendleft(item)
+                    self.learned.record_fix(fix.original, fix.fixed)
+                    self.ui.put(lambda i=item: self._show_fix(i))
+                    return True
+            return False
+
+    def on_click(self, x: int, y: int) -> None:
+        if self.popup.contains(x, y):
+            return  # clicking our popup doesn't move the text cursor
+        with self.lock:
+            self.tracker.on_reset()
+
+    def _check_foreground(self) -> None:
+        hwnd = apps.foreground_hwnd()
+        if hwnd == self.fg_hwnd:
+            return
+        self.fg_hwnd = hwnd
+        self.tracker.on_reset()
+        self.current_app = apps.process_name(hwnd)
+        if hwnd and not apps.is_own_window(hwnd):
+            self.last_app = self.current_app
+            self.last_app_hwnd = hwnd
+
+    def _active(self) -> bool:
+        return (
+            self.settings.enabled
+            and bool(self.current_app)
+            and not apps.is_own_window(self.fg_hwnd)
+            and not self.settings.is_app_disabled(self.current_app)
+            and not self.password.is_password
+        )
+
+    def _record_word(self, word: str) -> None:
+        for part in word.split(" "):
+            self.learned.record_word(part)
+
+    def _latest_item(self, fix: Fix) -> HistoryItem | None:
+        for item in self.history:
+            if item.fix is fix:
+                return item
+        return None
+
+    def _after_undo(self, item: HistoryItem | None) -> None:
+        """Learning + UI after a fix was reverted. Caller holds the lock."""
+        if item is None or item.undone:
+            return
+        item.undone = True
+        never = self.learned.record_undo(item.fix.original, item.fix.fixed)
+        if never:
+            self.ui.put(lambda: self._message(f"OK, I won't fix “{item.fix.original}” again."))
+        self.ui.put(lambda: self.tray.refresh(self._active()))
+
+    # UI thread ----------------------------------------------------------------
+    def _pump_ui(self) -> None:
+        try:
+            while True:
+                fn = self.ui.get_nowait()
+                try:
+                    fn()
+                except Exception:
+                    log.exception("UI task failed")
+        except queue.Empty:
+            pass
+        self.root.after(30, self._pump_ui)
+
+    def _popup_anchor(self) -> tuple[int, int]:
+        pos = apps.caret_screen_pos()
+        if pos:
+            return pos
+        rect = apps.window_rect(self.fg_hwnd)
+        if rect:
+            return rect[2] - 320, rect[3] - 90
+        return self.root.winfo_screenwidth() - 340, self.root.winfo_screenheight() - 120
+
+    def _show_fix(self, item: HistoryItem) -> None:
+        x, y = self._popup_anchor()
+        self.popup.show_fix(item.fix.typed, item.fix.shown, x, y, lambda: self.undo_item(item))
+        self.tray.refresh(self._active())
+
+    def _message(self, text: str) -> None:
+        x, y = self._popup_anchor()
+        self.popup.show_message(text, x, y)
+
+    # actions (UI / tray threads) ---------------------------------------------
+    def _hotkey_undo(self) -> None:
+        # Ctrl+Alt are still held down; typing now would send Ctrl+Alt+Backspace.
+        keyboard.wait_for_modifiers_released()
+        self.undo_last()
+
+    def undo_last(self) -> None:
+        with self.lock:
+            item = next((i for i in self.history if not i.undone), None)
+        if item is None:
+            self.ui.put(lambda: self._message("Nothing to undo."))
+            return
+        self.undo_item(item)
+
+    def undo_item(self, item: HistoryItem, from_tray: bool = False) -> None:
+        with self.lock:
+            if item.undone:
+                return
+            # Still right after the fix: undo with keystrokes, works in every app.
+            if (
+                self.history
+                and self.history[0] is item
+                and self.tracker.fresh
+                and apps.foreground_hwnd() == item.hwnd
+            ):
+                result = self.tracker.revert_last()
+                if result:
+                    keyboard.send_edit(result[0])
+                    self._after_undo(item)
+                    return
+        threading.Thread(target=self._undo_with_uia, args=(item,), daemon=True).start()
+
+    def _undo_with_uia(self, item: HistoryItem) -> None:
+        if not apps.bring_to_front(item.hwnd):
+            ok = False
+        else:
+            ok = uia_undo.undo_in_focused(item.fix.typed, item.fix.shown)
+        with self.lock:
+            if ok:
+                self._after_undo(item)
+            else:
+                self.learned.never_fix(item.fix.original)
+                item.undone = True
+                self.ui.put(
+                    lambda: self._message(
+                        f"Can't edit text here. I won't fix “{item.fix.original}” again."
+                    )
+                )
+
+    def never_fix(self, item: HistoryItem) -> None:
+        with self.lock:
+            self.learned.never_fix(item.fix.original)
+        self.ui.put(lambda: self._message(f"I won't fix “{item.fix.original}” again."))
+
+    def toggle_pause(self) -> None:
+        with self.lock:
+            self.settings.enabled = not self.settings.enabled
+            self.tracker.on_reset()
+            self._save_settings()
+            active = self._active()
+            self._was_active = active
+        self.ui.put(lambda: self.tray.refresh(active))
+        self.ui.put(lambda: self._message("TypoFix paused" if self.paused else "TypoFix on"))
+
+    def toggle_last_app(self) -> None:
+        with self.lock:
+            app = self.last_app
+            if not app:
+                return
+            disabled = not self.settings.is_app_disabled(app)
+            self.settings.set_app_disabled(app, disabled)
+            self._save_settings()
+            self._was_active = None
+        self.ui.put(lambda: self.tray.refresh(not disabled and self.settings.enabled))
+
+    def toggle_startup(self) -> None:
+        import winreg
+
+        with self.lock:
+            on = not self.settings.start_with_windows
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                if on:
+                    exe = sys.executable
+                    pythonw = os.path.join(os.path.dirname(exe), "pythonw.exe")
+                    if os.path.exists(pythonw):
+                        exe = pythonw
+                    winreg.SetValueEx(k, "TypoFix", 0, winreg.REG_SZ, f'"{exe}" -m typofix')
+                else:
+                    try:
+                        winreg.DeleteValue(k, "TypoFix")
+                    except FileNotFoundError:
+                        pass
+            self.settings.start_with_windows = on
+            self._save_settings()
+        self.ui.put(lambda: self.tray.refresh(self._active()))
+
+    def open_data_folder(self) -> None:
+        os.startfile(self.dir)
+
+    # persistence ---------------------------------------------------------------
+    def _save_settings(self) -> None:
+        try:
+            save_settings(self.settings, self.settings_path)
+        except OSError:
+            log.exception("could not save settings")
+
+    def _save(self) -> None:
+        with self.lock:
+            try:
+                self.learned.save(self.learned_path)
+            except OSError:
+                log.exception("could not save learned data")
+            self._save_settings()
+
+    def _autosave(self) -> None:
+        threading.Thread(target=self._save, daemon=True).start()
+        self.root.after(AUTOSAVE_MS, self._autosave)
+
+
+def _single_instance() -> bool:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    handle = kernel32.CreateMutexW(None, False, "Local\\TypoFix_single_instance")
+    _single_instance.handle = handle  # keep it open for the process lifetime
+    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def main() -> None:
+    if sys.platform != "win32":
+        sys.exit("TypoFix only runs on Windows.")
+    logging.basicConfig(
+        filename=str(data_dir() / "typofix.log"),
+        level=logging.WARNING,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    if not _single_instance():
+        return
+    try:
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # per-monitor v2
+    except Exception:
+        pass
+    root = tk.Tk()
+    root.withdraw()
+    root.title("TypoFix")
+    controller = Controller(root)
+    controller.start()
+    try:
+        root.mainloop()
+    finally:
+        controller._save()
+
+
+if __name__ == "__main__":
+    main()

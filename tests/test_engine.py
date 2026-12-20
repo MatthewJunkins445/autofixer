@@ -71,6 +71,9 @@ def test_undone_pair_not_suggested(freq):
     e = Engine(freq, l)
     l.record_fix("teh", "the")
     l.record_undo("teh", "the")
+    assert e.suggest("teh") == "the"  # one undo: still fixed (spec: two undos to stop)
+    l.record_fix("teh", "the")
+    l.record_undo("teh", "the")
     assert e.suggest("teh") is None
 
 
@@ -90,3 +93,11 @@ def test_lookup_is_fast(engine):
         engine.suggest(w)
     per_word = (time.perf_counter() - t) / len(words)
     assert per_word < 0.1
+
+
+def test_last_whole_word():
+    from typofix.uia_undo import _last_whole_word
+
+    assert _last_whole_word("and band and. sand", "and") == 9
+    assert _last_whole_word("android", "and") == -1
+    assert _last_whole_word("a lot of a lot", "a lot") == 9
