@@ -5,18 +5,32 @@ as you type (`bceuase` + space becomes `because `) with no approval step, learns
 how you type, and lets you undo any fix. Turn it off per app so it never
 touches code in VS Code or commands in a terminal.
 
-## Run it
+## Install
+
+Needs Windows and [Python](https://www.python.org/downloads/) 3.11 or newer.
 
 ```bash
-pip install -e .
+pip install git+https://github.com/MatthewJunkins445/typofix.git
 ```
+
+Then start it without a console window:
 
 ```bash
-python -m typofix
+pythonw -m typofix
 ```
 
-A green **T** appears in the system tray. Use `pythonw -m typofix` to run it
-without a console window, or tick **Start with Windows** in the tray menu.
+A green **T** appears in the system tray. Tick **Start with Windows** in the
+tray menu to have it start when you sign in. It starts with an empty memory:
+what it learns about your typing stays on your PC, in `%APPDATA%\TypoFix`.
+
+To update to the latest version:
+
+```bash
+pip install --force-reinstall --no-deps git+https://github.com/MatthewJunkins445/typofix.git
+```
+
+To remove it, untick **Start with Windows**, quit from the tray, then run
+`pip uninstall typofix` and delete `%APPDATA%\TypoFix`.
 
 ## What it fixes
 
