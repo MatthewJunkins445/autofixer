@@ -40,7 +40,7 @@ Contractions and capitals each have an on/off switch in the tray menu.
 | --- | --- |
 | **Backspace** right after the fix | Every app. Puts back what you typed and keeps the space. |
 | **Undo** in the popup near your text | Every app while the fix is the last thing you typed. After you've kept typing, apps whose text Windows can edit (Notepad, Word, most browsers, standard text boxes). |
-| **Alt+Z** | Undoes the latest fix in the window you're in, up to 2 minutes old (same rules as the popup). When there's nothing to undo, Alt+Z goes to the app as normal, so VS Code's word wrap and the NVIDIA overlay keep working. |
+| **Alt+Z** | Undoes the latest fix in the window you're in, up to 2 minutes old (same rules as the popup). When there's nothing to undo, Alt+Z goes to the app as normal. |
 | Tray ▸ **Recent fixes** | The last 20 fixes: *Undo* or *Never fix this word*. |
 
 When an older fix can't be edited in that app, TypoFix says so and stops
