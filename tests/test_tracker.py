@@ -69,15 +69,15 @@ def test_reset_clears_current_word():
     assert edit == Edit(3, "the ")
 
 
-def test_backspace_past_word_start_poisons():
+def test_backspace_into_previous_word_tracks_whole_word():
     t, words = make()
     type_word(t, "hello")
     t.on_boundary(" ")
     t.on_backspace()  # deletes the space
-    t.on_backspace()  # now inside "hello": we don't know the word anymore
+    t.on_backspace()  # deletes "o": the word on screen is now "hell"
     type_word(t, "teh")
-    assert t.on_boundary(" ") is None
-    assert words == ["hello"]
+    assert t.on_boundary(" ") is None  # "hellteh" is what's on screen: no bogus fix of "teh"
+    assert words == ["hello", "hellteh"]
 
 
 def test_backspace_within_word_edits_buffer():
@@ -153,10 +153,9 @@ def test_capitalizes_after_period_space():
     type_word(t, "ok")
     t.on_boundary(".")
     t.on_boundary(" ")
-    type_word(t, "thanks")
-    edit, fix = t.on_boundary(" ")
-    assert edit == Edit(6, "Thanks ")
-    assert fix.original == "thanks" and fix.fixed == "Thanks"
+    assert t.on_char("t") == "T"
+    type_word(t, "hanks")
+    assert t.on_boundary(" ") is None  # capitalized as you typed it
 
 
 def test_capitalizes_and_fixes_spelling_together():
@@ -174,9 +173,7 @@ def test_capitalizes_after_question_mark_and_newline():
     type_word(t, "why")
     t.on_boundary("?")
     t.on_boundary("\n")
-    type_word(t, "because")
-    edit, _ = t.on_boundary(" ")
-    assert edit == Edit(7, "Because ")
+    assert t.on_char("b") == "B"
 
 
 def test_no_capital_mid_sentence_or_without_space():
@@ -239,16 +236,19 @@ def test_mixed_case_word_not_capitalized():
     assert t.on_boundary(" ") is None
 
 
-def test_capital_revert_with_backspace():
+def test_capital_at_word_end_when_not_done_while_typing():
     t, _ = make_cap()
     type_word(t, "ok")
     t.on_boundary(".")
     t.on_boundary(" ")
+    t._sentence_start = False  # e.g. first letter typed before we knew
     type_word(t, "thanks")
-    t.on_boundary(" ")
-    edit, fix = t.on_backspace()
-    assert edit == Edit(7, "thanks ")
+    t._sentence_start = True
+    edit, fix = t.on_boundary(" ")
+    assert edit == Edit(6, "Thanks ")
     assert fix.spelling_changed is False
+    edit, _ = t.on_backspace()  # and Backspace reverts it
+    assert edit == Edit(7, "thanks ")
 
 
 def test_closing_quote_keeps_sentence_end():
@@ -257,9 +257,7 @@ def test_closing_quote_keeps_sentence_end():
     t.on_boundary(".")
     t.on_boundary('"')
     t.on_boundary(" ")
-    type_word(t, "then")
-    edit, _ = t.on_boundary(" ")
-    assert edit.text == "Then "
+    assert t.on_char("t") == "T"
 
 
 # --- code mode -----------------------------------------------------------------
@@ -374,3 +372,124 @@ def test_code_mode_no_capitals_in_comments():
     t.on_boundary(" ")
     type_word(t, "next")
     assert t.on_boundary(" ") is None
+
+
+# --- backspacing into the previous word -----------------------------------------
+
+
+def test_backspace_into_previous_word_restores_it():
+    t, words = make()
+    type_word(t, "the")
+    t.on_boundary(" ")
+    t.on_backspace()  # removes the space: now at the end of "the"
+    t.on_backspace()  # removes "e"
+    t.on_backspace()  # removes "h"
+    type_word(t, "eh")  # "teh"
+    edit, fix = t.on_boundary(" ")
+    assert edit == Edit(3, "the ")
+    assert fix.original == "teh"
+
+
+def test_backspace_into_previous_word_after_punctuation():
+    t, _ = make()
+    type_word(t, "ok")
+    t.on_boundary(" ")
+    type_word(t, "thx")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    for _ in range(3):  # " ", ".", "x"
+        t.on_backspace()
+    type_word(t, "e")  # "the"... typed as "teh" below
+    t.on_backspace()
+    t.on_backspace()
+    type_word(t, "eh")
+    edit, _ = t.on_boundary(" ")
+    assert edit == Edit(3, "the ")
+
+
+def test_backspace_into_fixed_word_uses_the_fixed_text():
+    t, _ = make()
+    type_word(t, "teh")
+    t.on_boundary(" ")  # shown as "the "
+    t.on_char("x")
+    t.on_backspace()  # removes x
+    t.on_backspace()  # removes the space: back at the end of "the"
+    type_word(t, "y")  # "they"
+    assert t.on_boundary(" ") is None  # "they" is a word: nothing to fix, nothing broken
+
+
+def test_backspacing_away_a_digit_makes_word_fixable_again():
+    t, _ = make()
+    type_word(t, "te")
+    t.on_poison()  # "te3"
+    t.on_boundary(" ")
+    t.on_backspace()  # space
+    t.on_backspace()  # the "3"
+    type_word(t, "h")  # "teh"
+    edit, _ = t.on_boundary(" ")
+    assert edit == Edit(3, "the ")  # the digit is gone, so the word is plain letters again
+
+
+def test_backspace_two_words_back_is_unknown():
+    t, words = make()
+    type_word(t, "one")
+    t.on_boundary(" ")
+    type_word(t, "two")
+    t.on_boundary(" ")
+    for _ in range(5):  # " ", "o", "w", "t", " "  -> now inside "one": not tracked
+        t.on_backspace()
+    t.on_backspace()
+    type_word(t, "teh")
+    assert t.on_boundary(" ") is None
+
+
+# --- capital letter as soon as you type it ------------------------------------
+
+
+def test_first_letter_of_sentence_capitalized_immediately():
+    t, _ = make_cap()
+    type_word(t, "ok")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    assert t.on_char("t") == "T"  # the keyboard layer types "T" instead of "t"
+    assert t.on_char("h") is None
+    type_word(t, "anks")
+    assert t.on_boundary(" ") is None  # already "Thanks": nothing left to fix
+
+
+def test_immediate_capital_combines_with_spelling_fix():
+    t, _ = make_cap()
+    type_word(t, "ok")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    assert t.on_char("t") == "T"
+    type_word(t, "eh")
+    edit, _ = t.on_boundary(" ")
+    assert edit == Edit(3, "The ")
+
+
+def test_backspacing_the_capital_keeps_lowercase():
+    t, _ = make_cap()
+    type_word(t, "ok")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    assert t.on_char("t") == "T"
+    t.on_backspace()  # you didn't want it
+    assert t.on_char("t") is None
+    type_word(t, "hanks")
+    assert t.on_boundary(" ") is None  # stays "thanks"
+
+
+def test_no_immediate_capital_mid_sentence_or_in_code_mode():
+    t, _ = make_cap()
+    type_word(t, "ok")
+    t.on_boundary(" ")
+    assert t.on_char("t") is None
+    t2, _ = make_code()
+    t2.capitalize_sentences = True
+    t2.on_poison("#")
+    t2.on_boundary(" ")
+    type_word(t2, "done")
+    t2.on_boundary(".")
+    t2.on_boundary(" ")
+    assert t2.on_char("n") is None

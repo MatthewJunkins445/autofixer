@@ -5,7 +5,7 @@ Pure Python: no Windows calls, so it can be unit-tested on its own.
 from __future__ import annotations
 
 import math
-from functools import lru_cache
+import threading
 from typing import Protocol
 
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -19,6 +19,10 @@ FIRST_LETTER_PENALTY = 0.5  # people rarely mistype the first letter
 SPLIT_BONUS = 0.5       # "alot" -> "a lot": a missing space
 SPLIT_MIN_FREQ = 10_000 # both halves of a split must be common words
 MIN_FREQ = 50           # words below this count are treated as unknown
+SHORT_SWAP_MIN_FREQ = 200_000  # a 3-letter word is only swapped into a very common word (teh -> the)
+DIST2_PENALTY = 2.0     # two edits away must be ~100x more common to beat one edit away
+DIST2_TARGET_MIN_FREQ = 1000  # only common words are worth jumping two edits for
+DIST2_IF_BEST_BELOW = 20_000  # look two edits away only if the best one-edit match is rarer (acutaly)
 DIST2_MIN_LEN, DIST2_MAX_LEN = 5, 12
 
 _QWERTY_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
@@ -98,11 +102,97 @@ def _edits1(word: str) -> dict[str, float]:
     return out
 
 
+def _deletes(word: str, depth: int = 2) -> set[str]:
+    out, frontier = {word}, {word}
+    for _ in range(depth):
+        frontier = {s[:i] + s[i + 1:] for s in frontier for i in range(len(s))}
+        out |= frontier
+    return out
+
+
+def _osa_distance(a: str, b: str, limit: int = 2) -> int:
+    """Edit distance counting a swap of neighbours as one edit; stops early past `limit`."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    prev2: list[int] = []
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        if min(cur) > limit:
+            return limit + 1
+        prev2, prev = prev, cur
+    return prev[-1]
+
+
+def _has_swap(typo: str, word: str) -> bool:
+    """Is one of the (two) edits from typo to word a swap of neighbours? (bceuase, acutaly)"""
+    for i in range(len(typo) - 1):
+        if typo[i] != typo[i + 1]:
+            swapped = typo[:i] + typo[i + 1] + typo[i] + typo[i + 2:]
+            if _osa_distance(swapped, word, 1) <= 1:
+                return True
+    return False
+
+
+# The two-edit index (common words keyed by every way of deleting up to two
+# letters) takes ~1.5 s and ~75 MB to build, so it's built once per dictionary.
+_INDEXES: dict[int, dict[str, list[str]]] = {}
+_INDEX_LOCK = threading.Lock()
+
+
+def _build_index(freq: dict[str, int]) -> dict[str, list[str]]:
+    with _INDEX_LOCK:
+        idx = _INDEXES.get(id(freq))
+        if idx is None:
+            idx = {}
+            for w, c in freq.items():
+                if c >= DIST2_TARGET_MIN_FREQ and w.isalpha():
+                    for d in _deletes(w):
+                        idx.setdefault(d, []).append(w)
+            _INDEXES[id(freq)] = idx
+        return idx
+
+
 class Engine:
-    def __init__(self, freq: dict[str, int], learned: LearnedLike, fix_contractions: bool = True) -> None:
+    def __init__(
+        self,
+        freq: dict[str, int],
+        learned: LearnedLike,
+        fix_contractions: bool = True,
+        background_index: bool = False,
+    ) -> None:
         self.freq = freq
         self.learned = learned
         self.fix_contractions = fix_contractions
+        self._index: dict[str, list[str]] | None = _INDEXES.get(id(freq))
+        if self._index is None:
+            if background_index:
+                # Until it's built, two-edit fixes are skipped rather than guessed.
+                threading.Thread(target=self._load_index, name="typofix-index", daemon=True).start()
+            else:
+                self._load_index()
+
+    def _load_index(self) -> None:
+        self._index = _build_index(self.freq)
+
+    def _two_edits_away(self, w: str) -> list[str]:
+        idx = self._index
+        if idx is None:
+            return []
+        seen: set[str] = set()
+        out = []
+        for d in _deletes(w):
+            for c in idx.get(d, ()):
+                if c not in seen:
+                    seen.add(c)
+                    if c != w and _osa_distance(w, c) == 2:
+                        out.append(c)
+        return out
 
     def _is_known(self, w: str) -> bool:
         return self.freq.get(w, 0) >= MIN_FREQ or self.learned.is_known_to_user(w)
@@ -158,16 +248,22 @@ class Engine:
         e1 = _edits1(w)
         cands = {c: b for c, b in e1.items() if self._is_known(c)}
         if len(w) <= 3:
-            # Short words are often slang or abbreviations (lol, btw, jwt):
-            # only fix two swapped letters, like teh -> the.
-            cands = {c: b for c, b in cands.items() if b >= SWAP_BONUS}
+            # Short words are often slang or abbreviations (lol, btw, app):
+            # only fix two swapped letters into a very common word, like teh -> the.
+            cands = {
+                c: b for c, b in cands.items()
+                if b >= SWAP_BONUS and self.freq.get(c, 0) >= SHORT_SWAP_MIN_FREQ
+            }
         else:
             cands.update(self._splits(w))
-        if not cands and DIST2_MIN_LEN <= len(w) <= DIST2_MAX_LEN:
-            for mid, b1 in e1.items():
-                for c, b2 in _edits1_cached(mid).items():
-                    if c != w and self._is_known(c):
-                        cands[c] = max(cands.get(c, 0.0), (b1 + b2) / 2)
+        best1 = max((self._score_freq(c) for c in cands), default=0)
+        if DIST2_MIN_LEN <= len(w) <= DIST2_MAX_LEN and best1 < DIST2_IF_BEST_BELOW:
+            # Also look two edits away, so a common word (actually) can beat a
+            # rare one that happens to be one edit away (acutely).
+            penalty = DIST2_PENALTY if cands else 0.0
+            for c in self._two_edits_away(w):
+                if c not in cands:
+                    cands[c] = (SWAP_BONUS / 2 if _has_swap(w, c) else 0.0) - penalty
         if not cands:
             return None
 
@@ -183,8 +279,3 @@ class Engine:
         if self.learned.pair_strength(w, best) <= -2:
             return None  # you've undone this exact fix more often than you kept it
         return best
-
-
-@lru_cache(maxsize=4096)
-def _edits1_cached(word: str) -> dict[str, float]:
-    return _edits1(word)

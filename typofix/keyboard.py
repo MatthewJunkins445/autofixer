@@ -149,6 +149,21 @@ user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
 user32.GetAsyncKeyState.restype = ctypes.c_short
 
 
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
+user32.GetLastInputInfo.argtypes = [ctypes.POINTER(LASTINPUTINFO)]
+kernel32.GetTickCount.restype = wintypes.DWORD
+
+
+def last_input_tick() -> int:
+    """When Windows last saw any keyboard or mouse input (GetTickCount ms)."""
+    info = LASTINPUTINFO(cbSize=ctypes.sizeof(LASTINPUTINFO))
+    user32.GetLastInputInfo(ctypes.byref(info))
+    return info.dwTime
+
+
 def wait_for_modifiers_released(timeout: float = 2.0) -> None:
     import time
 
@@ -179,6 +194,8 @@ class KeyboardHook:
         self._thread: threading.Thread | None = None
         self._tid = 0
         self._ready = threading.Event()
+        self._kh = self._mh = None
+        self.last_event_tick = 0  # when a hook last saw any input (GetTickCount ms)
         # keep references so ctypes callbacks aren't garbage-collected
         self._kproc = HOOKPROC(self._keyboard_proc)
         self._mproc = HOOKPROC(self._mouse_proc)
@@ -193,6 +210,7 @@ class KeyboardHook:
             return
         self._down.clear()
         self._ready.clear()
+        self.last_event_tick = kernel32.GetTickCount()
         self._thread = threading.Thread(target=self._run, name="typofix-hook", daemon=True)
         self._thread.start()
         self._ready.wait(5)
@@ -214,6 +232,7 @@ class KeyboardHook:
         mh = user32.SetWindowsHookExW(WH_MOUSE_LL, self._mproc, hmod, 0)
         if not kh or not mh:
             log.error("Could not install hooks (error %d)", ctypes.get_last_error())
+        self._kh, self._mh = kh, mh
         self._ready.set()
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
@@ -229,6 +248,7 @@ class KeyboardHook:
     def _keyboard_proc(self, code: int, wparam: int, lparam: int) -> int:
         swallow = False
         if code == 0:
+            self.last_event_tick = kernel32.GetTickCount()
             try:
                 kb = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                 if kb.dwExtraInfo != MARKER:
@@ -248,6 +268,8 @@ class KeyboardHook:
         return user32.CallNextHookEx(None, code, wparam, lparam)
 
     def _mouse_proc(self, code: int, wparam: int, lparam: int) -> int:
+        if code == 0:
+            self.last_event_tick = kernel32.GetTickCount()
         if code == 0 and wparam in (WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN):
             try:
                 ms = ctypes.cast(lparam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents

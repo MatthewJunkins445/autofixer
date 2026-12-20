@@ -15,6 +15,7 @@ haha hahaha hehe xd ofc ily wtf wth jk tldr
 """
 
 TECH = """
+app apps alt ctrl esc fn pc pcs laptop
 json yaml yml toml xml html css js ts jsx tsx csv sql nosql api apis sdk sdks cli gui ui ux
 url urls uri http https ssh ssl tls tcp udp dns ipv4 ipv6 vpn wifi lan wan cpu gpu ram
 ssd hdd usb hdmi ios macos linux ubuntu debian fedora wsl github gitlab bitbucket git npm

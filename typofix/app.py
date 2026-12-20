@@ -24,6 +24,8 @@ log = logging.getLogger("typofix")
 
 HISTORY_SIZE = 20
 AUTOSAVE_MS = 30_000
+WATCHDOG_MS = 2_000
+HOOK_STALE_MS = 2_000  # Windows saw input this long after our hook last did: the hook was dropped
 UNDO_HOTKEY_SECONDS = 120  # Alt+Z only reaches back this far; after that the app gets the key
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -45,7 +47,9 @@ class Controller:
         self.learned_path = self.dir / "learned.json"
         self.settings: Settings = load_settings(self.settings_path)
         self.learned = Learned.load(self.learned_path)
-        self.engine = Engine(load_default_freq(), self.learned, self.settings.fix_contractions)
+        self.engine = Engine(
+            load_default_freq(), self.learned, self.settings.fix_contractions, background_index=True
+        )
         self.tracker = Tracker(self.engine.suggest, self._record_word)
         self.tracker.capitalize_sentences = self.settings.capitalize_sentences
         self.history: deque[HistoryItem] = deque(maxlen=HISTORY_SIZE)
@@ -74,6 +78,7 @@ class Controller:
         self.tray.start()
         self.root.after(30, self._pump_ui)
         self.root.after(AUTOSAVE_MS, self._autosave)
+        self.root.after(WATCHDOG_MS, self._watchdog)
         self.ui.put(self.tray.refresh)
 
     def quit(self) -> None:
@@ -118,7 +123,10 @@ class Controller:
                 self.tracker.on_reset()
                 return False
             if isinstance(kind, Char):
-                self.tracker.on_char(kind.c)
+                replacement = self.tracker.on_char(kind.c)
+                if replacement:  # first letter of a sentence: type the capital instead
+                    keyboard.send_text(replacement)
+                    return True
             elif isinstance(kind, Poison):
                 self.tracker.on_poison(kind.c)
             elif isinstance(kind, Reset):
@@ -423,6 +431,29 @@ class Controller:
             except OSError:
                 log.exception("could not save learned data")
             self._save_settings()
+
+    def _watchdog(self) -> None:
+        """Windows silently removes a keyboard hook that's too slow. Notice and reinstall."""
+        try:
+            if (
+                self.settings.enabled
+                and self.hook.running
+                # input to admin windows never reaches our hook: that's not a dead hook
+                and not apps.is_elevated_beyond_us(apps.foreground_hwnd())
+            ):
+                gap = (keyboard.last_input_tick() - self.hook.last_event_tick) & 0xFFFFFFFF
+                if HOOK_STALE_MS < gap < 0x80000000:
+                    log.warning("keyboard hook missed input for %d ms; reinstalling it", gap)
+                    threading.Thread(target=self._reinstall_hook, daemon=True).start()
+        except Exception:
+            log.exception("watchdog failed")
+        self.root.after(WATCHDOG_MS, self._watchdog)
+
+    def _reinstall_hook(self) -> None:
+        self.hook.stop()
+        with self.lock:
+            self.tracker.on_reset()
+        self.hook.start()
 
     def _autosave(self) -> None:
         threading.Thread(target=self._save, daemon=True).start()

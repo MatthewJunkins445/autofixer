@@ -155,3 +155,40 @@ def test_three_letter_swaps_still_fixed(engine, typo, fix):
 @pytest.mark.parametrize("word", ["thw", "lok", "jsk"])
 def test_three_letter_non_swaps_left_alone(engine, word):
     assert engine.suggest(word) is None
+
+
+@pytest.mark.parametrize("word", ["alt", "app", "apps", "itt", "bne", "ctrl"])
+def test_short_words_not_swapped_into_rare_words(engine, word):
+    # a swap must not turn these into rare words (alt -> lat, app -> pap, ...)
+    assert engine.suggest(word) is None
+
+
+def test_two_edit_common_word_beats_one_edit_rare_word(engine):
+    # acutaly is 1 edit from "acutely" (rare) and 2 from "actually" (common)
+    assert engine.suggest("acutaly") == "actually"
+
+
+def test_osa_distance():
+    from typofix.engine import _osa_distance
+
+    assert _osa_distance("teh", "the") == 1
+    assert _osa_distance("bceuase", "because") == 2
+    assert _osa_distance("acutaly", "actually") == 2
+    assert _osa_distance("abc", "xyzw") == 3
+
+
+def test_background_index_skips_two_edit_fixes_until_ready(freq):
+    from typofix import engine as eng
+
+    e = eng.Engine(freq, Learned())
+    e._index = None  # as if still building
+    assert e.suggest("teh") == "the"  # one edit: still works
+    assert e.suggest("bceuase") is None  # two edits: skipped, not guessed
+
+
+def test_common_one_edit_fix_not_blocked_by_two_edit_words(freq):
+    # Typing "the" a lot must not make "thier" a tie between "their" and "the".
+    l = Learned()
+    for _ in range(6):
+        l.record_word("the")
+    assert Engine(freq, l).suggest("Thier") == "Their"

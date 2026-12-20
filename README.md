@@ -24,10 +24,13 @@ without a console window, or tick **Start with Windows** in the tray menu.
 - **Contractions:** `dont` → `don't`, `im` → `I'm`, `youre` → `you're`. Forms
   that are also real words (`its`, `lets`, `well`, `were`, `ill`, `wed`, `id`)
   are left alone.
-- **Capitals:** a lone `i` → `I`, and the first word of a sentence after
-  `. ! ?` plus a space or new line (`ok. thanks` → `ok. Thanks`). Not after
+- **Capitals:** a lone `i` → `I`, and the first letter of a sentence after
+  `. ! ?` plus a space or new line, as soon as you type it (`ok. thanks` →
+  `ok. Thanks`). Backspace that capital and the word stays lowercase. Not after
   abbreviations like `e.g.`, `etc.`, `Mr.` or an ellipsis `...`, and not right
   after you click somewhere, because it can't tell where in a sentence you are.
+- **Backspacing is fine:** fix a letter mid-word, or backspace into the word
+  you just finished, and the word is still checked when you finish it again.
 
 Contractions and capitals each have an on/off switch in the tray menu.
 
@@ -61,6 +64,9 @@ fixing that word instead.
   the middle of, and reloads `settings.json` and `learned.json` from disk, so
   edits you made to them by hand apply. Use it if TypoFix ever seems stuck.
 - **Quick pause:** **Ctrl+Alt+P** pauses and resumes without unhooking.
+- **Self-healing:** Windows silently removes a keyboard hook it thinks is too
+  slow. TypoFix checks every 2 seconds and reinstalls it if that happened (and
+  notes it in `typofix.log`).
 - **Per app:** tray ▸ *In code.exe* ▸ **Normal**, **Code mode** or **Off** (for
   whatever app you were last in). Terminals (Windows Terminal, PowerShell, cmd,
   Git Bash) and File Explorer (so renaming files is never "corrected") are off
@@ -76,6 +82,8 @@ fixing that word instead.
 - **Password fields** are never touched.
 - **One-word entries** ended with Enter or Tab right after you click into a
   field (usernames, passwords, search boxes) are left alone.
+- Short words (3 letters) are only changed by swapping two letters into a very
+  common word (`teh` → `the`), so `app`, `alt` and the like are safe.
 - Words with digits, ALL-CAPS, mixed case like `iPhone`, words of 1–2 letters,
   and anything it's unsure about (`wierd` could be *weird* or *wired*).
 - Chat slang and tech words the dictionary lacks (`lol`, `btw`, `wifi`, `json`,
