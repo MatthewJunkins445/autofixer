@@ -37,7 +37,7 @@ Contractions and capitals each have an on/off switch in the tray menu.
 | --- | --- |
 | **Backspace** right after the fix | Every app. Puts back what you typed and keeps the space. |
 | **Undo** in the popup near your text | Every app while the fix is the last thing you typed. After you've kept typing, apps whose text Windows can edit (Notepad, Word, most browsers, standard text boxes). |
-| **Ctrl+Alt+Z** | Undoes the most recent fix (same rules as the popup). |
+| **Alt+Z** | Undoes the latest fix in the window you're in, up to 2 minutes old (same rules as the popup). When there's nothing to undo, Alt+Z goes to the app as normal, so VS Code's word wrap and the NVIDIA overlay keep working. |
 | Tray ▸ **Recent fixes** | The last 20 fixes: *Undo* or *Never fix this word*. |
 
 When an older fix can't be edited in that app, TypoFix says so and stops
@@ -58,7 +58,8 @@ fixing that word instead.
 - **Paused:** tray ▸ *Pause everywhere* or **Ctrl+Alt+P**.
 - **Per app:** tray ▸ *In code.exe* ▸ **Normal**, **Code mode** or **Off** (for
   whatever app you were last in). Terminals (Windows Terminal, PowerShell, cmd,
-  Git Bash) are off by default.
+  Git Bash) and File Explorer (so renaming files is never "corrected") are off
+  by default.
 - **Code mode** (blue icon) is on by default in code editors: VS Code, Cursor,
   Windsurf, Zed, Visual Studio, JetBrains IDEs, Android Studio, Notepad++ and
   Sublime. Only words in a comment are fixed: text after `#` or `//` on the

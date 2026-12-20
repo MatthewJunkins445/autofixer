@@ -68,7 +68,9 @@ def test_ctrl_combos_reset_and_shift_tab_resets():
 
 def test_hotkeys():
     assert k(ord("P"), ctrl=True, alt=True) == Hotkey("pause")
-    assert k(ord("Z"), ctrl=True, alt=True) == Hotkey("undo")
+    assert k(ord("Z"), alt=True) == Hotkey("undo")
+    assert k(ord("Z"), ctrl=True, alt=True) == Reset()  # old undo hotkey: now just a combo
+    assert k(ord("Z"), alt=True, shift=True) == Reset()
 
 
 @pytest.mark.parametrize("vk", [0x10, 0xA0, 0xA1, 0x11, 0xA2, 0x12, 0xA4, 0x14, 0x5B, 0x90])

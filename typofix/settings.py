@@ -28,8 +28,9 @@ DEFAULT_CODE_APPS = (
     "sublime_text.exe",
 )
 
-# Terminals: fully off.
+# Terminals and File Explorer (renaming files): fully off.
 DEFAULT_DISABLED_APPS = (
+    "explorer.exe",
     "windowsterminal.exe",
     "powershell.exe",
     "pwsh.exe",
@@ -38,7 +39,7 @@ DEFAULT_DISABLED_APPS = (
     "mintty.exe",
 )
 
-SETTINGS_VERSION = 2
+SETTINGS_VERSION = 3
 AppMode = str  # "normal" | "code" | "off"
 
 
@@ -115,12 +116,15 @@ def load_settings(path: Path) -> Settings:
         settings = Settings(**{k: v for k, v in raw.items() if k in known})
     except TypeError:
         return Settings()
-    if "version" not in raw:
+    version = raw.get("version", 1)
+    if version < 2:
         # Version 1 had editors in the "off" list; they now get code mode.
         for app in DEFAULT_CODE_APPS:
             if settings.is_app_disabled(app):
                 settings.set_app_mode(app, "code")
-        settings.version = SETTINGS_VERSION
+    if version < 3 and settings.app_mode("explorer.exe") == "normal":
+        settings.set_app_mode("explorer.exe", "off")  # File Explorer is off from version 3
+    settings.version = SETTINGS_VERSION
     return settings
 
 

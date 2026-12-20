@@ -24,6 +24,7 @@ log = logging.getLogger("typofix")
 
 HISTORY_SIZE = 20
 AUTOSAVE_MS = 30_000
+UNDO_HOTKEY_SECONDS = 120  # Alt+Z only reaches back this far; after that the app gets the key
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
@@ -96,11 +97,18 @@ class Controller:
         with self.lock:
             self._check_foreground()
             if isinstance(kind, Hotkey):
+                if kind.name == "undo":
+                    item = self._undoable_here()
+                    if item is None:
+                        # Nothing to undo: let the app have Alt+Z (VS Code word wrap,
+                        # NVIDIA overlay, ...).
+                        self.tracker.on_reset()
+                        return False
+                    keyboard.send_mask_key()
+                    threading.Thread(target=self._hotkey_undo, args=(item,), daemon=True).start()
+                    return True
                 keyboard.send_mask_key()
-                if kind.name == "pause":
-                    self.ui.put(self.toggle_pause)
-                else:
-                    threading.Thread(target=self._hotkey_undo, daemon=True).start()
+                self.ui.put(self.toggle_pause)
                 return True
             state = self.icon_state()
             if state != self._icon_state:
@@ -227,17 +235,19 @@ class Controller:
         self.popup.show_message(text, x, y)
 
     # actions (UI / tray threads) ---------------------------------------------
-    def _hotkey_undo(self) -> None:
-        # Ctrl+Alt are still held down; typing now would send Ctrl+Alt+Backspace.
-        keyboard.wait_for_modifiers_released()
-        self.undo_last()
+    def _undoable_here(self) -> HistoryItem | None:
+        """The latest fix in the window in front that Alt+Z can still undo. Caller holds the lock."""
+        if not self._active():
+            return None
+        cutoff = time.time() - UNDO_HOTKEY_SECONDS
+        for item in self.history:
+            if item.hwnd == self.fg_hwnd and item.when >= cutoff:
+                return None if item.undone else item
+        return None
 
-    def undo_last(self) -> None:
-        with self.lock:
-            item = next((i for i in self.history if not i.undone), None)
-        if item is None:
-            self.ui.put(lambda: self._message("Nothing to undo."))
-            return
+    def _hotkey_undo(self, item: HistoryItem) -> None:
+        # Alt is still held down; typing now would send Alt+Backspace (undo in many apps).
+        keyboard.wait_for_modifiers_released()
         self.undo_item(item)
 
     def undo_item(self, item: HistoryItem, from_tray: bool = False) -> None:

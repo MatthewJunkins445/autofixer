@@ -81,4 +81,20 @@ def test_old_settings_move_ides_from_off_to_code_mode(tmp_path):
     assert s.app_mode("pycharm64.exe") == "code"
     assert s.app_mode("cmd.exe") == "off"
     assert s.app_mode("myeditor.exe") == "off"  # added by the user: kept off
-    assert s.version == 2
+    assert s.version == 3
+    assert s.app_mode("explorer.exe") == "off"
+
+
+def test_version_2_settings_turn_file_explorer_off(tmp_path):
+    import json
+
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"version": 2, "disabled_apps": ["cmd.exe"], "code_apps": ["code.exe"]}), encoding="utf-8")
+    s = load_settings(p)
+    assert s.app_mode("explorer.exe") == "off"
+    assert s.app_mode("code.exe") == "code"
+    assert s.version == 3
+
+
+def test_file_explorer_off_by_default():
+    assert Settings().app_mode("Explorer.EXE") == "off"
