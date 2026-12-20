@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "typofix"
+name = "autofixer"
 version = "0.1.0"
 description = "Adaptive system-wide autocorrect for Windows"
 requires-python = ">=3.11"
@@ -14,10 +14,10 @@ dependencies = ["pyspellchecker", "pystray", "pillow", "uiautomation"]
 dev = ["pytest"]
 
 [project.scripts]
-typofix = "typofix.app:main"
+autofixer = "autofixer.app:main"
 
 [tool.setuptools]
-packages = ["typofix"]
+packages = ["autofixer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

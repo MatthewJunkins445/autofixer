@@ -66,7 +66,7 @@ _elevated_cache: dict[int, tuple[int, bool]] = {}
 
 
 def is_elevated_beyond_us(hwnd: int) -> bool:
-    """True if the window's app runs as administrator and TypoFix doesn't.
+    """True if the window's app runs as administrator and AutoFixer doesn't.
 
     Windows blocks simulated keystrokes into such windows, so a fix would
     swallow your space without replacing the word.
@@ -228,7 +228,7 @@ class PasswordWatcher:
         self._stop = threading.Event()
 
     def start(self) -> None:
-        threading.Thread(target=self._run, name="typofix-password", daemon=True).start()
+        threading.Thread(target=self._run, name="autofixer-password", daemon=True).start()
 
     def stop(self) -> None:
         self._stop.set()

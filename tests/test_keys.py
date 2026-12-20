@@ -1,6 +1,6 @@
 import pytest
 
-from typofix.keys import Backspace, Boundary, Char, Hotkey, Ignore, Poison, Reset, classify
+from autofixer.keys import Backspace, Boundary, Char, Hotkey, Ignore, Poison, Reset, classify
 
 
 def k(vk, shift=False, caps=False, ctrl=False, alt=False, win=False):

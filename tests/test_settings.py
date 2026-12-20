@@ -1,4 +1,4 @@
-from typofix.settings import DEFAULT_CODE_APPS, DEFAULT_DISABLED_APPS, Settings, load_settings, save_settings
+from autofixer.settings import DEFAULT_CODE_APPS, DEFAULT_DISABLED_APPS, Settings, load_settings, save_settings
 
 
 def test_round_trip(tmp_path):
@@ -98,3 +98,30 @@ def test_version_2_settings_turn_file_explorer_off(tmp_path):
 
 def test_file_explorer_off_by_default():
     assert Settings().app_mode("Explorer.EXE") == "off"
+
+
+def test_data_from_old_typofix_folder_is_carried_over(tmp_path, monkeypatch):
+    from autofixer.settings import data_dir
+
+    old = tmp_path / "TypoFix"
+    old.mkdir()
+    (old / "learned.json").write_text('{"words": {"zorbly": 3}}', encoding="utf-8")
+    (old / "settings.json").write_text('{"enabled": false}', encoding="utf-8")
+    (old / "typofix.log").write_text("old log", encoding="utf-8")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    new = data_dir()
+    assert new == tmp_path / "AutoFixer"
+    assert (new / "learned.json").read_text(encoding="utf-8") == '{"words": {"zorbly": 3}}'
+    assert load_settings(new / "settings.json").enabled is False
+    assert not (new / "typofix.log").exists()  # the old log isn't worth keeping
+
+
+def test_old_folder_ignored_once_new_one_exists(tmp_path, monkeypatch):
+    from autofixer.settings import data_dir
+
+    (tmp_path / "TypoFix").mkdir()
+    (tmp_path / "TypoFix" / "learned.json").write_text("old", encoding="utf-8")
+    (tmp_path / "AutoFixer").mkdir()
+    (tmp_path / "AutoFixer" / "learned.json").write_text("new", encoding="utf-8")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    assert (data_dir() / "learned.json").read_text(encoding="utf-8") == "new"

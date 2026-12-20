@@ -1,4 +1,4 @@
-# TypoFix Implementation Plan
+# AutoFixer Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,11 +8,11 @@
 
 **Tech Stack:** Python 3.14, ctypes (Win32), pyspellchecker (dictionary data), uiautomation, pystray + Pillow, tkinter, pytest.
 
-**Spec:** `docs/superpowers/specs/2026-12-19-typofix-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-19-autofixer-design.md`
 
 ## Global Constraints
 
-- Never store typed text other than word counts, typo→fix pairs, never-fix list (`%APPDATA%\TypoFix\learned.json`, `settings.json`).
+- Never store typed text other than word counts, typo→fix pairs, never-fix list (`%APPDATA%\AutoFixer\learned.json`, `settings.json`).
 - Never correct: password fields, disabled apps, words of 1–2 letters, ALL-CAPS, mixed case other than Titlecase, words with digits, unknown words with an apostrophe.
 - Unknown word becomes "mine" after 3 uses; 2 undos of a typo → never-fix.
 - Popup 4 s, non-activating. Hotkeys: Ctrl+Alt+P pause, Ctrl+Alt+Z undo last.
@@ -32,16 +32,16 @@
 
 ### Task 1: Scaffold + settings
 
-**Files:** Create `pyproject.toml`, `typofix/__init__.py`, `typofix/__main__.py`, `typofix/settings.py`, `tests/test_settings.py`, `.gitignore`
+**Files:** Create `pyproject.toml`, `autofixer/__init__.py`, `autofixer/__main__.py`, `autofixer/settings.py`, `tests/test_settings.py`, `.gitignore`
 
-**Produces:** `Settings` dataclass (`enabled: bool=True`, `disabled_apps: list[str]`, `popup_seconds: float=4.0`, `start_with_windows: bool=False`), `load_settings(path) -> Settings` (missing/corrupt file → defaults), `save_settings(s, path)`, `data_dir() -> Path` (`%APPDATA%\TypoFix`, created). `Settings.is_app_disabled(name)` case-insensitive.
+**Produces:** `Settings` dataclass (`enabled: bool=True`, `disabled_apps: list[str]`, `popup_seconds: float=4.0`, `start_with_windows: bool=False`), `load_settings(path) -> Settings` (missing/corrupt file → defaults), `save_settings(s, path)`, `data_dir() -> Path` (`%APPDATA%\AutoFixer`, created). `Settings.is_app_disabled(name)` case-insensitive.
 
 - [ ] Tests: round-trip, missing file → defaults, corrupt JSON → defaults, case-insensitive app check.
 - [ ] Implement, `pip install -e .`, tests pass, commit.
 
 ### Task 2: Correction engine
 
-**Files:** `typofix/engine.py`, `tests/test_engine.py`
+**Files:** `autofixer/engine.py`, `tests/test_engine.py`
 
 **Consumes:** `Learned` (Task 3) via duck-typed `is_known_to_user(w)`, `user_count(w)`, `pair_strength(typo, fix)`, `is_never(typo)`.
 **Produces:** `Engine(freq: dict[str,int], learned)`, `Engine.suggest(word: str) -> str | None`; `load_default_freq() -> dict[str,int]`.
@@ -53,7 +53,7 @@ Rules: case-normalise (lower / Titlecase only), known → None, distance-1 Damer
 
 ### Task 3: Learning store
 
-**Files:** `typofix/learning.py`, `tests/test_learning.py`
+**Files:** `autofixer/learning.py`, `tests/test_learning.py`
 
 **Produces:** `Learned` with `record_word(w)`, `is_known_to_user(w)` (count ≥ 3), `user_count(w)`, `record_fix(typo, fix)` (+1), `record_undo(typo, fix) -> bool` (−2; returns True when typo reaches 2 undos and is added to never), `never_fix(typo)`, `is_never(typo)`, `pair_strength(typo, fix)`, `to_json()/from_json()`, `save(path)`, `load(path)` (corrupt → empty). Lower-cased keys. Thread-safety left to controller.
 
@@ -61,7 +61,7 @@ Rules: case-normalise (lower / Titlecase only), known → None, distance-1 Damer
 
 ### Task 4: Key classification + word tracker
 
-**Files:** `typofix/keys.py`, `typofix/tracker.py`, `tests/test_keys.py`, `tests/test_tracker.py`
+**Files:** `autofixer/keys.py`, `autofixer/tracker.py`, `tests/test_keys.py`, `tests/test_tracker.py`
 
 **Produces:**
 - `classify(vk, shift, caps, ctrl, alt, win) -> KeyKind` where `KeyKind` is one of `Char(c)`, `Boundary(s)`, `Backspace()`, `Poison()`, `Reset()`, `Hotkey(name)`, `Ignore()`. US layout. Boundaries: space, `\n`, `\t`, `. , ; : ! ? - " ( )`. Ctrl+Alt+P/Z → `Hotkey('pause'|'undo')`. Other ctrl/alt/win combos, arrows, Home/End/PgUp/PgDn/Delete/Escape → `Reset`. Modifiers alone → `Ignore`.
@@ -73,7 +73,7 @@ Rules: case-normalise (lower / Titlecase only), known → None, distance-1 Damer
 
 ### Task 5: Windows layer
 
-**Files:** `typofix/keyboard.py`, `typofix/apps.py`, `typofix/uia_undo.py`
+**Files:** `autofixer/keyboard.py`, `autofixer/apps.py`, `autofixer/uia_undo.py`
 
 **Produces:**
 - `KeyboardHook(on_key: Callable[[KeyKind], bool], on_click: Callable[[int,int], None])` — `on_key` returns True to swallow; `start()`/`stop()` on own thread with message loop; tracks Shift/Ctrl/Alt/Win itself; ignores events with marker.
@@ -81,13 +81,13 @@ Rules: case-normalise (lower / Titlecase only), known → None, distance-1 Damer
 - `apps.foreground_process() -> str` (lower basename, cached per hwnd), `apps.caret_screen_pos() -> (x,y)|None`, `apps.foreground_rect()`, `PasswordWatcher` thread (Win32 ES_PASSWORD + UIA IsPassword every 300 ms) with `.is_password: bool`.
 - `uia_undo.undo_in_focused(original: str, fixed: str) -> bool` — find fixed word as whole word backwards from caret, select, type original, restore caret offset from document end.
 
-- [ ] Smoke check: `python -c "import typofix.keyboard, typofix.apps, typofix.uia_undo"`; commit.
+- [ ] Smoke check: `python -c "import autofixer.keyboard, autofixer.apps, autofixer.uia_undo"`; commit.
 
 ### Task 6: Popup, tray, controller
 
-**Files:** `typofix/popup.py`, `typofix/tray.py`, `typofix/app.py`, `README.md`
+**Files:** `autofixer/popup.py`, `autofixer/tray.py`, `autofixer/app.py`, `README.md`
 
 **Produces:** `Popup(root).show(fix, x, y, on_undo)`, `.contains(x,y)`, `.message(text)`; `Tray(controller)` menu per spec; `Controller` holding settings, learned, engine, tracker, history (deque 20), lock; `main()`.
 
-- [ ] Wire; autosave learned every 30 s and on quit; Start-with-Windows via HKCU Run (`pythonw -m typofix`).
+- [ ] Wire; autosave learned every 30 s and on quit; Start-with-Windows via HKCU Run (`pythonw -m autofixer`).
 - [ ] Manual verification in Notepad (fix, Backspace undo, popup Undo after more typing, Ctrl+Alt+Z, pause), disabled in VS Code; commit.

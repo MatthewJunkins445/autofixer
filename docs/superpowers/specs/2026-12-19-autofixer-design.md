@@ -1,4 +1,4 @@
-# TypoFix: adaptive system-wide autocorrect for Windows
+# AutoFixer: adaptive system-wide autocorrect for Windows
 
 Date: 2026-12-19 · Status: draft, waiting for approval
 
@@ -28,7 +28,7 @@ It's for the owner's daily typing: chat, email, docs, browser.
 - Grammar or style suggestions (only spelling of single words).
 - Languages other than English (v1).
 - Correcting inside apps running as administrator (Windows blocks this unless
-  TypoFix also runs as administrator; documented, not worked around).
+  AutoFixer also runs as administrator; documented, not worked around).
 - Cloud sync, accounts, AI models.
 
 ## Anti-goals (a failure even if it "works")
@@ -105,7 +105,7 @@ The owner talked about outcomes, not tools, so approach 1 is my call.
    engine.
 5. If the engine returns a fix: the hook swallows the ending key, sends
    Backspace × word length, types the fix, then re-sends the ending key. All
-   injected keys carry a TypoFix marker so the hook ignores its own input
+   injected keys carry an AutoFixer marker so the hook ignores its own input
    (other injected input, like on-screen keyboards, still counts).
 
 ### Correction engine (pure Python, no Windows calls, unit-tested)
@@ -136,7 +136,7 @@ The owner talked about outcomes, not tools, so approach 1 is my call.
 - **Accepted fixes:** a fix you don't undo strengthens that typo→fix pair.
 - **Undone fixes:** one undo weakens the pair; two undos of the same word put
   it on the "never fix" list. Also available directly from history.
-- Stored in `%APPDATA%\TypoFix\learned.json` (word → count, pair → count,
+- Stored in `%APPDATA%\AutoFixer\learned.json` (word → count, pair → count,
   never-fix list), saved every 30 s and on quit. Settings in
   `settings.json` next to it. Both are plain JSON you can edit.
 
@@ -150,7 +150,7 @@ The owner talked about outcomes, not tools, so approach 1 is my call.
 - **Popup Undo / history Undo after you've kept typing:** uses UI Automation
   on the focused text field: find the fixed word, searching backwards from
   the cursor, as a whole word; select it; type the original; put the cursor
-  back where it was. If the app doesn't support this, TypoFix says so in the
+  back where it was. If the app doesn't support this, AutoFixer says so in the
   popup ("Can't edit text here – put on never-fix list instead") and adds the
   word to never-fix.
 - Every undo counts as an "undone fix" for learning.
@@ -169,8 +169,8 @@ The owner talked about outcomes, not tools, so approach 1 is my call.
 ## Project layout
 
 ```
-typofix/
-  typofix/
+autofixer/
+  autofixer/
     engine.py      # dictionary, candidates, scoring (pure)
     learning.py    # learned data, persistence (pure + file I/O)
     tracker.py     # word buffer state machine: keys in, events out (pure)
@@ -200,7 +200,7 @@ Dependencies: `pyspellchecker`, `pystray`, `pillow`, `uiautomation`, `pytest`
 
 ## Calls I made (check these)
 
-- Name: **TypoFix**, folder `F:\Personal_Projects\typofix`.
+- Name: **AutoFixer**, folder `F:\Personal_Projects\autofixer`.
 - Backspace-right-after reverts the fix but keeps the ending space.
 - Popup shows for 4 s, Undo only (no "Never" button there; that's in history,
   and two undos get there anyway).
@@ -210,7 +210,7 @@ Dependencies: `pyspellchecker`, `pystray`, `pillow`, `uiautomation`, `pytest`
   other layouts and dead keys aren't supported in v1).
 - Hyphen also ends a word, so `well-knwon` fixes `knwon`.
 - Unknown words containing an apostrophe are left alone.
-- Runs from source with `python -m typofix`; a PyInstaller exe can come later.
+- Runs from source with `python -m autofixer`; a PyInstaller exe can come later.
 
 ## Left to the builder
 

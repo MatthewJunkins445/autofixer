@@ -10,27 +10,32 @@ touches code in VS Code or commands in a terminal.
 Needs Windows and [Python](https://www.python.org/downloads/) 3.11 or newer.
 
 ```bash
-pip install git+https://github.com/MatthewJunkins445/typofix.git
+pip install git+https://github.com/MatthewJunkins445/autofixer.git
 ```
 
 Then start it without a console window:
 
 ```bash
-pythonw -m typofix
+pythonw -m autofixer
 ```
 
-A green **T** appears in the system tray. Tick **Start with Windows** in the
+A green **A** appears in the system tray. Tick **Start with Windows** in the
 tray menu to have it start when you sign in. It starts with an empty memory:
-what it learns about your typing stays on your PC, in `%APPDATA%\TypoFix`.
+what it learns about your typing stays on your PC, in `%APPDATA%\AutoFixer`.
 
 To update to the latest version:
 
 ```bash
-pip install --force-reinstall --no-deps git+https://github.com/MatthewJunkins445/typofix.git
+pip install --force-reinstall --no-deps git+https://github.com/MatthewJunkins445/autofixer.git
 ```
 
 To remove it, untick **Start with Windows**, quit from the tray, then run
-`pip uninstall typofix` and delete `%APPDATA%\TypoFix`.
+`pip uninstall autofixer` and delete `%APPDATA%\AutoFixer`.
+
+**Used it when it was called TypoFix?** Quit TypoFix from the tray, run
+`pip uninstall typofix`, then install AutoFixer as above. On its first start
+it copies what TypoFix learned and your settings, and replaces the old Start
+with Windows entry. You can then delete `%APPDATA%\TypoFix`.
 
 ## What it fixes
 
@@ -60,7 +65,7 @@ Contractions and capitals each have an on/off switch in the tray menu.
 | **Alt+Z** | Undoes the latest fix in the window you're in, up to 2 minutes old (same rules as the popup). When there's nothing to undo, Alt+Z goes to the app as normal. |
 | Tray ▸ **Recent fixes** | The last 20 fixes: *Undo* or *Never fix this word*. |
 
-When an older fix can't be edited in that app, TypoFix says so and stops
+When an older fix can't be edited in that app, AutoFixer says so and stops
 fixing that word instead.
 
 ## How it learns
@@ -73,25 +78,25 @@ fixing that word instead.
   tray if you don't want them.
 - A fix you've kept twice is applied even when the dictionary alone would be unsure.
 - **It learns your own typos from your corrections.** Finish a word, notice
-  it's wrong, backspace into it and fix it yourself: TypoFix records "you typed
+  it's wrong, backspace into it and fix it yourself: AutoFixer records "you typed
   `becuz`, you meant `because`". After you've made the same correction twice
   it fixes that typo for you (and says so in the popup), even typos too far
   off for the built-in rules. Only real typo fixes are learned: changing one
   real word into another (`cat` → `dog`) is you changing your mind, and is
   ignored. Corrections made by clicking elsewhere in the text aren't seen,
-  because TypoFix can't tell where the cursor went.
+  because AutoFixer can't tell where the cursor went.
 
 ## When it stays out of the way
 
-- **Turn off / Turn on:** first item in the tray menu. *Turn off* stops TypoFix
+- **Turn off / Turn on:** first item in the tray menu. *Turn off* stops AutoFixer
   completely (the keyboard hook is removed). *Turn on* starts it fresh, and it
   doubles as a **reset**: it reinstalls the hook, clears anything it was in
   the middle of, and reloads `settings.json` and `learned.json` from disk, so
-  edits you made to them by hand apply. Use it if TypoFix ever seems stuck.
+  edits you made to them by hand apply. Use it if AutoFixer ever seems stuck.
 - **Quick pause:** **Ctrl+Alt+P** pauses and resumes without unhooking.
 - **Self-healing:** Windows silently removes a keyboard hook it thinks is too
-  slow. TypoFix checks every 2 seconds and reinstalls it if that happened (and
-  notes it in `typofix.log`).
+  slow. AutoFixer checks every 2 seconds and reinstalls it if that happened (and
+  notes it in `autofixer.log`).
 - **Per app:** tray ▸ *In code.exe* ▸ **Normal**, **Code mode** or **Off** (for
   whatever app you were last in). Terminals (Windows Terminal, PowerShell, cmd,
   Git Bash) and File Explorer (so renaming files is never "corrected") are off
@@ -116,16 +121,16 @@ fixing that word instead.
   letters are swapped (`teh` → `the`), never otherwise. Add your own words from
   tray ▸ **Add word to dictionary…**
 - **Admin windows:** apps running as administrator are treated as Off (grey
-  icon), because Windows blocks TypoFix's keystrokes there.
+  icon), because Windows blocks AutoFixer's keystrokes there.
 
 ## Privacy
 
-Everything stays on your PC in `%APPDATA%\TypoFix\`:
+Everything stays on your PC in `%APPDATA%\AutoFixer\`:
 
 - `settings.json`: your settings.
 - `learned.json`: word counts, typo→fix counts and the never-fix list. There's
   no keystroke log and no sentences, and nothing is sent anywhere.
-- `typofix.log`: errors only, never the words you type.
+- `autofixer.log`: errors only, never the words you type.
 
 Because it watches the keyboard system-wide, some antivirus tools may warn
 about it. That's the same kind of hook autocorrect and hotkey tools use.
@@ -133,7 +138,7 @@ about it. That's the same kind of hook autocorrect and hotkey tools use.
 ## Limits
 
 - English and the US keyboard layout only.
-- Apps running as administrator are skipped unless TypoFix also runs as
+- Apps running as administrator are skipped unless AutoFixer also runs as
   administrator.
 - Fixes single words only; there's no grammar checking.
 

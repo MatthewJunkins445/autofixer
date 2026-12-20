@@ -1,4 +1,4 @@
-from typofix.learning import Learned
+from autofixer.learning import Learned
 
 
 def test_word_becomes_known_after_three_uses():
@@ -77,7 +77,7 @@ def test_add_word_is_known_immediately():
 def test_hand_correction_beats_the_fix_you_rejected():
     l = Learned()
     for _ in range(2):
-        l.record_fix("becuz", "begun")  # TypoFix's own (wrong) fix...
+        l.record_fix("becuz", "begun")  # AutoFixer's own (wrong) fix...
         l.record_correction("becuz", "because")  # ...which you corrected by hand
     assert l.strongest_fix("becuz") == ("because", 2)
     assert l.pair_strength("becuz", "begun") <= 0

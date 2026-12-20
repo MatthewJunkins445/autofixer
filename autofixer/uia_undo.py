@@ -10,7 +10,7 @@ import logging
 import re
 import time
 
-from typofix.keyboard import send_text
+from autofixer.keyboard import send_text
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ def _undo_win32_edit(typed: str, shown: str) -> bool:
     import ctypes
     from ctypes import wintypes
 
-    from typofix import apps
+    from autofixer import apps
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.SendMessageTimeoutW.argtypes = [

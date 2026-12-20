@@ -1,4 +1,4 @@
-"""Wires the pieces together and runs TypoFix."""
+"""Wires the pieces together and runs AutoFixer."""
 from __future__ import annotations
 
 import ctypes
@@ -12,15 +12,15 @@ import tkinter as tk
 from collections import deque
 from dataclasses import dataclass, field
 
-from typofix import apps, keyboard, uia_undo
-from typofix.engine import PAIR_WINS_AT, Engine, load_default_freq
-from typofix.keys import Backspace, Boundary, Char, Hotkey, KeyKind, Poison, Reset
-from typofix.learning import Learned
-from typofix.popup import Popup
-from typofix.settings import Settings, data_dir, load_settings, save_settings
-from typofix.tracker import Fix, Tracker
+from autofixer import apps, keyboard, uia_undo
+from autofixer.engine import PAIR_WINS_AT, Engine, load_default_freq
+from autofixer.keys import Backspace, Boundary, Char, Hotkey, KeyKind, Poison, Reset
+from autofixer.learning import Learned
+from autofixer.popup import Popup
+from autofixer.settings import Settings, data_dir, load_settings, save_settings
+from autofixer.tracker import Fix, Tracker
 
-log = logging.getLogger("typofix")
+log = logging.getLogger("autofixer")
 
 HISTORY_SIZE = 20
 AUTOSAVE_MS = 30_000
@@ -58,7 +58,7 @@ class Controller:
 
         self.fg_hwnd = 0
         self.current_app = ""
-        self.last_app = ""  # last app in front that isn't TypoFix itself (for the tray)
+        self.last_app = ""  # last app in front that isn't AutoFixer itself (for the tray)
         self.last_app_hwnd = 0
         self.current_elevated = False
         self.last_app_elevated = False
@@ -67,12 +67,18 @@ class Controller:
         self.popup = Popup(root, self.settings.popup_seconds)
         self.password = apps.PasswordWatcher()
         self.hook = keyboard.KeyboardHook(self.on_key, self.on_click)
-        from typofix.tray import Tray
+        from autofixer.tray import Tray
 
         self.tray = Tray(self)
 
     # lifecycle --------------------------------------------------------------
     def start(self) -> None:
+        try:
+            # Drops the entry left by the old name (TypoFix), and keeps ours
+            # pointing at the Python that's running now.
+            _set_startup_entry(self.settings.start_with_windows, keep_ours=True)
+        except OSError:
+            log.warning("could not update the Start with Windows entry", exc_info=True)
         self.password.start()
         self.hook.start()
         self.tray.start()
@@ -308,7 +314,7 @@ class Controller:
         from tkinter import simpledialog
 
         word = simpledialog.askstring(
-            "TypoFix", "Word to add to your dictionary (it will never be corrected):", parent=self.root
+            "AutoFixer", "Word to add to your dictionary (it will never be corrected):", parent=self.root
         )
         word = (word or "").strip()
         if not word:
@@ -330,7 +336,7 @@ class Controller:
         self.hook.stop()  # outside the lock: the hook callback takes it
         self.ui.put(self.popup.hide)
         self.ui.put(self.tray.refresh)
-        self.ui.put(lambda: self._message("TypoFix is off. Turn it back on from the tray."))
+        self.ui.put(lambda: self._message("AutoFixer is off. Turn it back on from the tray."))
 
     def turn_on(self) -> None:
         """Start fresh. This is also the reset: hooks reinstalled, state cleared,
@@ -355,7 +361,7 @@ class Controller:
             self._save_settings()
         self.hook.start()
         self.ui.put(self.tray.refresh)
-        self.ui.put(lambda: self._message("TypoFix is on."))
+        self.ui.put(lambda: self._message("AutoFixer is on."))
 
     def toggle_power(self) -> None:
         if self.settings.enabled and self.hook.running:
@@ -369,7 +375,7 @@ class Controller:
             self.tracker.on_reset()
             self._save_settings()
         self.ui.put(self.tray.refresh)
-        self.ui.put(lambda: self._message("TypoFix paused" if self.paused else "TypoFix on"))
+        self.ui.put(lambda: self._message("AutoFixer paused" if self.paused else "AutoFixer on"))
 
     def toggle_contractions(self) -> None:
         with self.lock:
@@ -397,22 +403,9 @@ class Controller:
         self.ui.put(self.tray.refresh)
 
     def toggle_startup(self) -> None:
-        import winreg
-
         with self.lock:
             on = not self.settings.start_with_windows
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
-                if on:
-                    exe = sys.executable
-                    pythonw = os.path.join(os.path.dirname(exe), "pythonw.exe")
-                    if os.path.exists(pythonw):
-                        exe = pythonw
-                    winreg.SetValueEx(k, "TypoFix", 0, winreg.REG_SZ, f'"{exe}" -m typofix')
-                else:
-                    try:
-                        winreg.DeleteValue(k, "TypoFix")
-                    except FileNotFoundError:
-                        pass
+            _set_startup_entry(on)
             self.settings.start_with_windows = on
             self._save_settings()
         self.ui.put(self.tray.refresh)
@@ -463,19 +456,50 @@ class Controller:
         self.root.after(AUTOSAVE_MS, self._autosave)
 
 
+OLD_RUN_VALUE = "TypoFix"  # Start with Windows entry from before the rename
+
+
+def _set_startup_entry(on: bool, keep_ours: bool = False) -> None:
+    """Add or remove our Start with Windows entry; the old name's entry always goes.
+
+    keep_ours: when off, leave our own entry alone (used at startup, where
+    only the old entry needs cleaning up).
+    """
+    import winreg
+
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        for name in (OLD_RUN_VALUE,) if on or keep_ours else (OLD_RUN_VALUE, "AutoFixer"):
+            try:
+                winreg.DeleteValue(k, name)
+            except FileNotFoundError:
+                pass
+        if on:
+            exe = sys.executable
+            pythonw = os.path.join(os.path.dirname(exe), "pythonw.exe")
+            if os.path.exists(pythonw):
+                exe = pythonw
+            winreg.SetValueEx(k, "AutoFixer", 0, winreg.REG_SZ, f'"{exe}" -m autofixer')
+
+
 def _single_instance() -> bool:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = ctypes.c_void_p
-    handle = kernel32.CreateMutexW(None, False, "Local\\TypoFix_single_instance")
+    kernel32.OpenMutexW.restype = ctypes.c_void_p
+    old = kernel32.OpenMutexW(0x00100000, False, "Local\\TypoFix_single_instance")  # SYNCHRONIZE
+    if old:  # the same app under its old name is running: two would fix every word twice
+        kernel32.CloseHandle(ctypes.c_void_p(old))
+        log.warning("TypoFix (the old name) is still running; quit it first")
+        return False
+    handle = kernel32.CreateMutexW(None, False, "Local\\AutoFixer_single_instance")
     _single_instance.handle = handle  # keep it open for the process lifetime
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
 
 
 def main() -> None:
     if sys.platform != "win32":
-        sys.exit("TypoFix only runs on Windows.")
+        sys.exit("AutoFixer only runs on Windows.")
     logging.basicConfig(
-        filename=str(data_dir() / "typofix.log"),
+        filename=str(data_dir() / "autofixer.log"),
         level=logging.WARNING,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
@@ -487,7 +511,7 @@ def main() -> None:
         pass
     root = tk.Tk()
     root.withdraw()
-    root.title("TypoFix")
+    root.title("AutoFixer")
     controller = Controller(root)
     controller.start()
     try:

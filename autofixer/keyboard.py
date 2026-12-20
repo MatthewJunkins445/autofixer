@@ -7,15 +7,15 @@ import threading
 from ctypes import wintypes
 from typing import Callable
 
-from typofix.keys import KeyKind, classify
-from typofix.tracker import Edit
+from autofixer.keys import KeyKind, classify
+from autofixer.tracker import Edit
 
 log = logging.getLogger(__name__)
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
-MARKER = 0x7F1C0DE5  # dwExtraInfo on every event TypoFix injects
+MARKER = 0x7F1C0DE5  # dwExtraInfo on every event AutoFixer injects
 
 WH_KEYBOARD_LL, WH_MOUSE_LL = 13, 14
 WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x100, 0x101, 0x104, 0x105
@@ -211,7 +211,7 @@ class KeyboardHook:
         self._down.clear()
         self._ready.clear()
         self.last_event_tick = kernel32.GetTickCount()
-        self._thread = threading.Thread(target=self._run, name="typofix-hook", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="autofixer-hook", daemon=True)
         self._thread.start()
         self._ready.wait(5)
 

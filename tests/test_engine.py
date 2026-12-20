@@ -2,8 +2,8 @@ import time
 
 import pytest
 
-from typofix.engine import Engine, load_default_freq
-from typofix.learning import Learned
+from autofixer.engine import Engine, load_default_freq
+from autofixer.learning import Learned
 
 
 @pytest.fixture(scope="module")
@@ -96,7 +96,7 @@ def test_lookup_is_fast(engine):
 
 
 def test_last_whole_word():
-    from typofix.uia_undo import _last_whole_word
+    from autofixer.uia_undo import _last_whole_word
 
     assert _last_whole_word("and band and. sand", "and") == 9
     assert _last_whole_word("android", "and") == -1
@@ -190,7 +190,7 @@ def test_two_edit_common_word_beats_one_edit_rare_word(engine):
 
 
 def test_osa_distance():
-    from typofix.engine import _osa_distance
+    from autofixer.engine import _osa_distance
 
     assert _osa_distance("teh", "the") == 1
     assert _osa_distance("bceuase", "because") == 2
@@ -199,7 +199,7 @@ def test_osa_distance():
 
 
 def test_background_index_skips_two_edit_fixes_until_ready(freq):
-    from typofix import engine as eng
+    from autofixer import engine as eng
 
     e = eng.Engine(freq, Learned())
     e._index = None  # as if still building

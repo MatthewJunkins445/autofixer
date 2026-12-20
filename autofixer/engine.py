@@ -73,7 +73,7 @@ class LearnedLike(Protocol):
 def load_default_freq() -> dict[str, int]:
     from spellchecker import SpellChecker
 
-    from typofix.vocab import EXTRA_COUNT, EXTRA_WORDS
+    from autofixer.vocab import EXTRA_COUNT, EXTRA_WORDS
 
     freq = dict(SpellChecker(distance=1).word_frequency.dictionary)
     for w in EXTRA_WORDS:
@@ -194,7 +194,7 @@ class Engine:
         if self._index is None:
             if background_index:
                 # Until it's built, two-edit fixes are skipped rather than guessed.
-                threading.Thread(target=self._load_index, name="typofix-index", daemon=True).start()
+                threading.Thread(target=self._load_index, name="autofixer-index", daemon=True).start()
             else:
                 self._load_index()
 

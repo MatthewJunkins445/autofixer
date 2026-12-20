@@ -1,4 +1,4 @@
-"""What TypoFix has learned about how you type.
+"""What AutoFixer has learned about how you type.
 
 Only word counts, typo->fix pair strengths and a never-fix list are kept.
 No sentences, no keystroke log.
@@ -46,7 +46,7 @@ class Learned:
 
     def record_correction(self, typo: str, fix: str) -> None:
         """You changed `typo` into `fix` by hand: learn it, and count it against
-        any other fix TypoFix made for the same typo."""
+        any other fix AutoFixer made for the same typo."""
         t, f = typo.lower(), fix.lower()
         prefix = t + ">"
         for k, v in list(self.pairs.items()):
@@ -103,7 +103,7 @@ class Learned:
         return l
 
     def save(self, path: Path) -> None:
-        from typofix.settings import write_file_safely
+        from autofixer.settings import write_file_safely
 
         write_file_safely(path, json.dumps(self.to_json()))
 

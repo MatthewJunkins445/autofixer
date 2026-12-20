@@ -6,7 +6,7 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 
 
 def test_unreadable_process_counts_as_elevated(monkeypatch):
-    from typofix import apps
+    from autofixer import apps
 
     if apps.SELF_ELEVATED:
         pytest.skip("test run is elevated")
@@ -17,7 +17,7 @@ def test_unreadable_process_counts_as_elevated(monkeypatch):
 
 
 def test_elevated_token_detected(monkeypatch):
-    from typofix import apps
+    from autofixer import apps
 
     if apps.SELF_ELEVATED:
         pytest.skip("test run is elevated")

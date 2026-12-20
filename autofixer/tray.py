@@ -8,7 +8,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFont
 
 if TYPE_CHECKING:
-    from typofix.app import Controller
+    from autofixer.app import Controller
 
 GREEN, BLUE, GREY = (46, 160, 67), (56, 132, 230), (130, 138, 145)
 STATE_TEXT = {"normal": "on", "code": "code mode, comments only", "off": "off"}
@@ -22,7 +22,7 @@ def make_icon(color: tuple[int, int, int]) -> Image.Image:
         font = ImageFont.truetype("segoeuib.ttf", 38)
     except OSError:
         font = ImageFont.load_default()
-    d.text((32, 33), "T", fill="white", font=font, anchor="mm")
+    d.text((32, 33), "A", fill="white", font=font, anchor="mm")
     return img
 
 
@@ -30,10 +30,10 @@ class Tray:
     def __init__(self, controller: "Controller"):
         self.c = controller
         self._icons = {"normal": make_icon(GREEN), "code": make_icon(BLUE), "off": make_icon(GREY)}
-        self.icon = pystray.Icon("TypoFix", self._icons["normal"], "TypoFix", menu=self._menu())
+        self.icon = pystray.Icon("AutoFixer", self._icons["normal"], "AutoFixer", menu=self._menu())
 
     def start(self) -> None:
-        threading.Thread(target=self.icon.run, name="typofix-tray", daemon=True).start()
+        threading.Thread(target=self.icon.run, name="autofixer-tray", daemon=True).start()
 
     def stop(self) -> None:
         self.icon.stop()
@@ -42,11 +42,11 @@ class Tray:
         state = self.c.icon_state()
         self.icon.icon = self._icons[state]
         if self.c.paused:
-            self.icon.title = "TypoFix (off)"
+            self.icon.title = "AutoFixer (off)"
         elif self.c.last_app_elevated:
-            self.icon.title = f"TypoFix (off: {self.c.last_app} runs as administrator)"
+            self.icon.title = f"AutoFixer (off: {self.c.last_app} runs as administrator)"
         else:
-            self.icon.title = f"TypoFix ({STATE_TEXT[state]} in {self.c.last_app or 'this app'})"
+            self.icon.title = f"AutoFixer ({STATE_TEXT[state]} in {self.c.last_app or 'this app'})"
         try:
             self.icon.update_menu()
         except Exception:
@@ -58,7 +58,7 @@ class Tray:
         Item = pystray.MenuItem
         return pystray.Menu(
             Item(
-                lambda _i: "Turn on TypoFix" if c.paused or not c.hook.running else "Turn off TypoFix",
+                lambda _i: "Turn on AutoFixer" if c.paused or not c.hook.running else "Turn off AutoFixer",
                 lambda: c.toggle_power(),
             ),
             pystray.Menu.SEPARATOR,

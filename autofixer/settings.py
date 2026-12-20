@@ -1,4 +1,4 @@
-"""User settings, stored as JSON in %APPDATA%\\TypoFix\\settings.json."""
+"""User settings, stored as JSON in %APPDATA%\\AutoFixer\\settings.json."""
 from __future__ import annotations
 
 import json
@@ -62,10 +62,19 @@ def write_file_safely(path: Path, text: str) -> None:
             pass
 
 
+OLD_DATA_FOLDER = "TypoFix"  # the app's name before it was AutoFixer
+CARRIED_OVER = ("learned.json", "settings.json")
+
+
 def data_dir() -> Path:
-    base = os.environ.get("APPDATA") or str(Path.home())
-    path = Path(base) / "TypoFix"
-    path.mkdir(parents=True, exist_ok=True)
+    base = Path(os.environ.get("APPDATA") or str(Path.home()))
+    path = base / "AutoFixer"
+    if not path.exists():
+        old = base / OLD_DATA_FOLDER
+        path.mkdir(parents=True, exist_ok=True)
+        for name in CARRIED_OVER:  # keep what it learned under the old name
+            if (old / name).is_file():
+                shutil.copyfile(old / name, path / name)
     return path
 
 

@@ -1,4 +1,4 @@
-from typofix.tracker import Edit, Fix, Tracker
+from autofixer.tracker import Edit, Fix, Tracker
 
 FIXES = {"teh": "the", "bceuase": "because", "Teh": "The", "pasword": "password"}
 
