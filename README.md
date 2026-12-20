@@ -62,7 +62,7 @@ fixing that word instead.
 - **Code mode** (blue icon) is on by default in code editors: VS Code, Cursor,
   Windsurf, Zed, Visual Studio, JetBrains IDEs, Android Studio, Notepad++ and
   Sublime. Only words in a comment are fixed: text after `#` or `//` on the
-  line you're typing (`# retrun teh value` → `# retrun the value`). Code,
+  line you're typing (`# retrun teh value` → `# return the value`). Code,
   variable names and strings are never touched, `foo.bar` and `bar(` inside a
   comment are skipped, and there are no capitals. After you click or use the
   arrow keys it can't tell whether you're in a comment, so it waits until you
