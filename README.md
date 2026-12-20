@@ -117,3 +117,7 @@ python -m pytest
 The core (`engine`, `learning`, `tracker`, `keys`, `settings`) is plain Python
 and unit-tested. `keyboard`, `apps`, `uia_undo`, `popup` and `tray` talk to
 Windows. Design: `docs/superpowers/specs/`. Build plan: `docs/superpowers/plans/`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
