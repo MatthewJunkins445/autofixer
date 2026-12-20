@@ -11,6 +11,15 @@ from typing import Callable
 # was submitted (Enter), so the next word is treated as "first in the field".
 _FIELD_ENDINGS = ("\n", "\t")
 
+_SENTENCE_END = (".", "!", "?")
+_CLOSERS = ('"', ")")  # may follow the end of a sentence: hi." Then
+# A period after these doesn't end a sentence. Single letters (e.g., i.e.) too.
+ABBREVIATIONS = {
+    "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "eg", "ie", "inc", "ltd",
+    "co", "no", "approx", "dept", "fig", "est", "jan", "feb", "mar", "apr", "jun", "jul",
+    "aug", "sep", "sept", "oct", "nov", "dec", "mon", "tue", "tues", "wed", "thu", "thurs", "fri",
+}
+
 
 @dataclass(frozen=True)
 class Fix:
@@ -19,6 +28,11 @@ class Fix:
     ending: str
     lead: str = ""
     trail: str = ""
+
+    @property
+    def spelling_changed(self) -> bool:
+        """False when only the first letter was capitalized."""
+        return self.original.lower() != self.fixed.lower()
 
     @property
     def typed(self) -> str:
@@ -46,6 +60,9 @@ class Tracker:
         self.last_fix: Fix | None = None
         self.fresh = False  # True right after a fix, until any other key
         self.since_reset = 0  # words finished since focus/cursor last changed
+        self.capitalize_sentences = True
+        self._sentence_ended = False  # last word ended with . ! ? (waiting for a space)
+        self._sentence_start = False  # the next word starts a sentence
 
     def on_char(self, c: str) -> None:
         self.fresh = False
@@ -60,6 +77,7 @@ class Tracker:
         self.buf.clear()
         self.poisoned = False
         self.since_reset = 0
+        self._sentence_ended = self._sentence_start = False
 
     def on_backspace(self) -> tuple[Edit, Fix] | None:
         if self.fresh and not self.buf:
@@ -80,29 +98,50 @@ class Tracker:
         self.poisoned = False
         return Edit(len(fix.shown) + len(fix.ending), fix.typed + fix.ending), fix
 
+    def _update_sentence(self, core: str, ending: str) -> None:
+        if core:
+            self._sentence_start = False
+            self._sentence_ended = (
+                ending in _SENTENCE_END and len(core) > 1 and core.lower() not in ABBREVIATIONS
+            )
+        elif ending in (" ", "\n"):
+            if self._sentence_ended:
+                self._sentence_start = True
+        elif ending in _CLOSERS or ending in "!?":
+            pass  # hi." Then / what?! No
+        else:
+            self._sentence_ended = self._sentence_start = False  # "..." or other punctuation
+
     def on_boundary(self, ending: str) -> tuple[Edit, Fix] | None:
         word = "".join(self.buf)
         poisoned = self.poisoned
+        starts_sentence = self._sentence_start
         self.buf.clear()
         self.poisoned = False
         self.fresh = False
+        core = word.strip("'")
+        self._update_sentence(core, ending)
         if not word:
             return None
         first_in_field = self.since_reset == 0
         self.since_reset = 0 if ending in _FIELD_ENDINGS else self.since_reset + 1
-        if poisoned:
+        if poisoned or not core:
             return None
         if first_in_field and ending in _FIELD_ENDINGS:
             return None  # likely a username, password or one-word entry
 
-        core = word.strip("'")
-        if not core:
-            return None
         lead = word[: len(word) - len(word.lstrip("'"))]
         trail = word[len(word.rstrip("'")):]
 
-        fixed = self.decide(core)
-        if fixed is None or fixed == core:
+        fixed = self.decide(core) or core
+        if (
+            self.capitalize_sentences
+            and starts_sentence
+            and core.islower()
+            and fixed[0].islower()
+        ):
+            fixed = fixed[0].upper() + fixed[1:]
+        if fixed == core:
             self.on_word(core)
             return None
         fix = Fix(core, fixed, ending, lead, trail)

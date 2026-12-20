@@ -137,3 +137,126 @@ def test_second_word_ended_by_enter_is_fixed():
 def test_empty_boundary_does_nothing():
     t, _ = make()
     assert t.on_boundary(" ") is None
+
+
+# --- sentence capitalization -------------------------------------------------
+
+
+def make_cap():
+    t, words = make()
+    t.capitalize_sentences = True
+    return t, words
+
+
+def test_capitalizes_after_period_space():
+    t, _ = make_cap()
+    type_word(t, "ok")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    type_word(t, "thanks")
+    edit, fix = t.on_boundary(" ")
+    assert edit == Edit(6, "Thanks ")
+    assert fix.original == "thanks" and fix.fixed == "Thanks"
+
+
+def test_capitalizes_and_fixes_spelling_together():
+    t, _ = make_cap()
+    type_word(t, "done")
+    t.on_boundary("!")
+    t.on_boundary(" ")
+    type_word(t, "teh")
+    edit, _ = t.on_boundary(" ")
+    assert edit == Edit(3, "The ")
+
+
+def test_capitalizes_after_question_mark_and_newline():
+    t, _ = make_cap()
+    type_word(t, "why")
+    t.on_boundary("?")
+    t.on_boundary("\n")
+    type_word(t, "because")
+    edit, _ = t.on_boundary(" ")
+    assert edit == Edit(7, "Because ")
+
+
+def test_no_capital_mid_sentence_or_without_space():
+    t, _ = make_cap()
+    type_word(t, "hello")
+    t.on_boundary(" ")
+    type_word(t, "world")
+    assert t.on_boundary(" ") is None
+    type_word(t, "example")
+    t.on_boundary(".")
+    type_word(t, "com")  # no space after the dot: a URL or file name
+    assert t.on_boundary(" ") is None
+
+
+def test_no_capital_after_abbreviation_or_ellipsis():
+    t, _ = make_cap()
+    for abbr in ("e", "g"):
+        type_word(t, abbr)
+        t.on_boundary(".")
+    t.on_boundary(" ")
+    type_word(t, "this")
+    assert t.on_boundary(" ") is None
+    type_word(t, "etc")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    type_word(t, "and")
+    assert t.on_boundary(" ") is None
+    type_word(t, "wait")
+    t.on_boundary(".")
+    t.on_boundary(".")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    type_word(t, "what")
+    assert t.on_boundary(" ") is None
+
+
+def test_no_capital_after_reset_or_when_off():
+    t, _ = make_cap()
+    type_word(t, "ok")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    t.on_reset()  # cursor moved: we don't know where we are
+    type_word(t, "thanks")
+    assert t.on_boundary(" ") is None
+    t2, _ = make()
+    t2.capitalize_sentences = False
+    type_word(t2, "ok")
+    t2.on_boundary(".")
+    t2.on_boundary(" ")
+    type_word(t2, "thanks")
+    assert t2.on_boundary(" ") is None
+
+
+def test_mixed_case_word_not_capitalized():
+    t, _ = make_cap()
+    type_word(t, "ok")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    type_word(t, "iPhone")
+    assert t.on_boundary(" ") is None
+
+
+def test_capital_revert_with_backspace():
+    t, _ = make_cap()
+    type_word(t, "ok")
+    t.on_boundary(".")
+    t.on_boundary(" ")
+    type_word(t, "thanks")
+    t.on_boundary(" ")
+    edit, fix = t.on_backspace()
+    assert edit == Edit(7, "thanks ")
+    assert fix.spelling_changed is False
+
+
+def test_closing_quote_keeps_sentence_end():
+    t, _ = make_cap()
+    type_word(t, "hi")
+    t.on_boundary(".")
+    t.on_boundary('"')
+    t.on_boundary(" ")
+    type_word(t, "then")
+    edit, _ = t.on_boundary(" ")
+    assert edit.text == "Then "

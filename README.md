@@ -18,6 +18,19 @@ python -m typofix
 A green **T** appears in the system tray. Use `pythonw -m typofix` to run it
 without a console window, or tick **Start with Windows** in the tray menu.
 
+## What it fixes
+
+- **Typos:** `bceuase` → `because`, `teh` → `the`, `alot` → `a lot`.
+- **Contractions:** `dont` → `don't`, `im` → `I'm`, `youre` → `you're`. Forms
+  that are also real words (`its`, `lets`, `well`, `were`, `ill`, `wed`, `id`)
+  are left alone.
+- **Capitals:** a lone `i` → `I`, and the first word of a sentence after
+  `. ! ?` plus a space or new line (`ok. thanks` → `ok. Thanks`). Not after
+  abbreviations like `e.g.`, `etc.`, `Mr.` or an ellipsis `...`, and not right
+  after you click somewhere, because it can't tell where in a sentence you are.
+
+Contractions and capitals each have an on/off switch in the tray menu.
+
 ## Undo a fix
 
 | How | When it works |
@@ -36,6 +49,8 @@ fixing that word instead.
   (names, slang, jargon) and is never corrected.
 - Words you use often win close calls.
 - Undo the same typo **twice** and it's never fixed again.
+  Capital-letter-only fixes aren't learned this way: switch capitals off in the
+  tray if you don't want them.
 - A fix you've kept twice is applied even when the dictionary alone would be unsure.
 
 ## When it stays out of the way

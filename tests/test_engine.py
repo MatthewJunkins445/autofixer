@@ -101,3 +101,40 @@ def test_last_whole_word():
     assert _last_whole_word("and band and. sand", "and") == 9
     assert _last_whole_word("android", "and") == -1
     assert _last_whole_word("a lot of a lot", "a lot") == 9
+
+
+@pytest.mark.parametrize(
+    "typed, fixed",
+    [
+        ("dont", "don't"),
+        ("Dont", "Don't"),
+        ("cant", "can't"),
+        ("youre", "you're"),
+        ("im", "I'm"),
+        ("Im", "I'm"),
+        ("ive", "I've"),
+        ("i", "I"),
+        ("i'm", "I'm"),
+        ("theyre", "they're"),
+        ("wouldnt", "wouldn't"),
+    ],
+)
+def test_contractions(engine, typed, fixed):
+    assert engine.suggest(typed) == fixed
+
+
+@pytest.mark.parametrize("word", ["its", "lets", "well", "were", "wed", "ill", "id", "shell", "I", "I'm", "DONT"])
+def test_contraction_lookalikes_left_alone(engine, word):
+    assert engine.suggest(word) is None
+
+
+def test_contractions_can_be_turned_off(freq):
+    e = Engine(freq, Learned(), fix_contractions=False)
+    assert e.suggest("dont") is None
+    assert e.suggest("i") is None
+
+
+def test_contraction_respects_never_fix(freq):
+    l = Learned()
+    l.never_fix("hes")
+    assert Engine(freq, l).suggest("hes") is None

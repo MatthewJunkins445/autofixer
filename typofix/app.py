@@ -44,8 +44,9 @@ class Controller:
         self.learned_path = self.dir / "learned.json"
         self.settings: Settings = load_settings(self.settings_path)
         self.learned = Learned.load(self.learned_path)
-        self.engine = Engine(load_default_freq(), self.learned)
+        self.engine = Engine(load_default_freq(), self.learned, self.settings.fix_contractions)
         self.tracker = Tracker(self.engine.suggest, self._record_word)
+        self.tracker.capitalize_sentences = self.settings.capitalize_sentences
         self.history: deque[HistoryItem] = deque(maxlen=HISTORY_SIZE)
         self.lock = threading.RLock()
         self.ui: queue.Queue = queue.Queue()
@@ -126,7 +127,8 @@ class Controller:
                     keyboard.send_edit(edit)
                     item = HistoryItem(fix, self.fg_hwnd, self.current_app)
                     self.history.appendleft(item)
-                    self.learned.record_fix(fix.original, fix.fixed)
+                    if fix.spelling_changed:
+                        self.learned.record_fix(fix.original, fix.fixed)
                     self.ui.put(lambda i=item: self._show_fix(i))
                     return True
             return False
@@ -172,7 +174,8 @@ class Controller:
         if item is None or item.undone:
             return
         item.undone = True
-        never = self.learned.record_undo(item.fix.original, item.fix.fixed)
+        # Capital-letter-only fixes aren't learned; turn them off in the tray instead.
+        never = item.fix.spelling_changed and self.learned.record_undo(item.fix.original, item.fix.fixed)
         if never:
             self.ui.put(lambda: self._message(f"OK, I won't fix “{item.fix.original}” again."))
         self.ui.put(lambda: self.tray.refresh(self._active()))
@@ -271,6 +274,20 @@ class Controller:
             self._was_active = active
         self.ui.put(lambda: self.tray.refresh(active))
         self.ui.put(lambda: self._message("TypoFix paused" if self.paused else "TypoFix on"))
+
+    def toggle_contractions(self) -> None:
+        with self.lock:
+            self.settings.fix_contractions = not self.settings.fix_contractions
+            self.engine.fix_contractions = self.settings.fix_contractions
+            self._save_settings()
+        self.ui.put(lambda: self.tray.refresh(self._active()))
+
+    def toggle_capitalize(self) -> None:
+        with self.lock:
+            self.settings.capitalize_sentences = not self.settings.capitalize_sentences
+            self.tracker.capitalize_sentences = self.settings.capitalize_sentences
+            self._save_settings()
+        self.ui.put(lambda: self.tray.refresh(self._active()))
 
     def toggle_last_app(self) -> None:
         with self.lock:

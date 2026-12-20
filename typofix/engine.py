@@ -23,6 +23,23 @@ DIST2_MIN_LEN, DIST2_MAX_LEN = 5, 12
 
 _QWERTY_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
 
+# Missing-apostrophe forms. Left out on purpose because they're real words:
+# its, lets, well, were, wed, ill, id, shell, hell, whys, whens.
+CONTRACTIONS = {
+    "i": "I", "im": "I'm", "ive": "I've", "i'm": "I'm", "i've": "I've", "i'll": "I'll", "i'd": "I'd",
+    "dont": "don't", "doesnt": "doesn't", "didnt": "didn't", "cant": "can't", "wont": "won't",
+    "isnt": "isn't", "arent": "aren't", "wasnt": "wasn't", "werent": "weren't",
+    "hasnt": "hasn't", "havent": "haven't", "hadnt": "hadn't",
+    "wouldnt": "wouldn't", "couldnt": "couldn't", "shouldnt": "shouldn't",
+    "mustnt": "mustn't", "neednt": "needn't", "aint": "ain't",
+    "youre": "you're", "youve": "you've", "youll": "you'll", "youd": "you'd",
+    "theyre": "they're", "theyve": "they've", "theyll": "they'll", "theyd": "they'd",
+    "weve": "we've", "shes": "she's", "hes": "he's", "whos": "who's",
+    "thats": "that's", "whats": "what's", "theres": "there's", "heres": "here's",
+    "wheres": "where's", "hows": "how's", "itll": "it'll", "thatll": "that'll",
+    "wouldve": "would've", "couldve": "could've", "shouldve": "should've", "yall": "y'all",
+}
+
 
 def _build_adjacency() -> dict[str, set[str]]:
     pos = {c: (r, i) for r, row in enumerate(_QWERTY_ROWS) for i, c in enumerate(row)}
@@ -77,15 +94,16 @@ def _edits1(word: str) -> dict[str, float]:
 
 
 class Engine:
-    def __init__(self, freq: dict[str, int], learned: LearnedLike) -> None:
+    def __init__(self, freq: dict[str, int], learned: LearnedLike, fix_contractions: bool = True) -> None:
         self.freq = freq
         self.learned = learned
+        self.fix_contractions = fix_contractions
 
     def _is_known(self, w: str) -> bool:
         return self.freq.get(w, 0) >= MIN_FREQ or self.learned.is_known_to_user(w)
 
     def suggest(self, word: str) -> str | None:
-        if len(word) < 3 or not all(c.isalpha() or c == "'" for c in word):
+        if not word or not all(c.isalpha() or c == "'" for c in word):
             return None
         if word.islower():
             style = "lower"
@@ -94,12 +112,22 @@ class Engine:
         else:
             return None  # ALL CAPS, iPhone, etc.
         w = word.lower()
-        if self._is_known(w) or self.learned.is_never(w) or "'" in w:
+        if self.learned.is_never(w):
+            return None
+        if w in CONTRACTIONS:
+            if not self.fix_contractions:
+                return None  # never "fix" dont into done
+            fixed = CONTRACTIONS[w]
+            if style == "title":
+                fixed = fixed[0].upper() + fixed[1:]
+            return fixed if fixed != word else None
+        if len(word) < 3 or self._is_known(w) or "'" in w:
             return None
         best = self._best(w)
         if best is None:
             return None
-        return best.capitalize() if style == "title" else best
+        best = " ".join("I" if part == "i" else part for part in best.split(" "))  # "ilike" -> "I like"
+        return best[0].upper() + best[1:] if style == "title" else best
 
     def _splits(self, w: str) -> dict[str, float]:
         out = {}

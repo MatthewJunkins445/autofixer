@@ -37,6 +37,8 @@ class Settings:
     disabled_apps: list[str] = field(default_factory=lambda: list(DEFAULT_DISABLED_APPS))
     popup_seconds: float = 4.0
     start_with_windows: bool = False
+    fix_contractions: bool = True
+    capitalize_sentences: bool = True
 
     def is_app_disabled(self, name: str) -> bool:
         name = name.lower()
