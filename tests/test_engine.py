@@ -1,0 +1,92 @@
+import time
+
+import pytest
+
+from typofix.engine import Engine, load_default_freq
+from typofix.learning import Learned
+
+
+@pytest.fixture(scope="module")
+def freq():
+    return load_default_freq()
+
+
+@pytest.fixture
+def engine(freq):
+    return Engine(freq, Learned())
+
+
+@pytest.mark.parametrize(
+    "typo, fix",
+    [
+        ("bceuase", "because"),
+        ("becuase", "because"),
+        ("teh", "the"),
+        ("Teh", "The"),
+        ("recieve", "receive"),
+        ("adn", "and"),
+        ("definately", "definitely"),
+        ("taht", "that"),
+        ("tommorow", "tomorrow"),
+        ("thier", "their"),
+        ("alot", "a lot"),
+        ("jsut", "just"),
+        ("seperate", "separate"),
+        ("knwon", "known"),
+    ],
+)
+def test_fixes_clear_typos(engine, typo, fix):
+    assert engine.suggest(typo) == fix
+
+
+@pytest.mark.parametrize("word", ["the", "because", "TEH", "iPhone", "x2", "ok", "dnt'x", "a", "hi", "OK", "wierd"])  # wierd: weird vs wired is a genuine tie
+def test_leaves_alone(engine, word):
+    assert engine.suggest(word) is None
+
+
+@pytest.mark.parametrize("word", ["form", "quiet", "loose", "there", "their", "lose"])
+def test_real_words_never_changed(engine, word):
+    assert engine.suggest(word) is None
+
+
+def test_learned_vocabulary_not_touched(freq):
+    l = Learned()
+    e = Engine(freq, l)
+    assert e.suggest("thier") == "their"
+    for _ in range(3):
+        l.record_word("thier")  # e.g. a name or handle the user really types
+    assert e.suggest("thier") is None
+
+
+def test_never_fix_respected(freq):
+    l = Learned()
+    e = Engine(freq, l)
+    assert e.suggest("teh") == "the"
+    l.never_fix("teh")
+    assert e.suggest("teh") is None
+
+
+def test_undone_pair_not_suggested(freq):
+    l = Learned()
+    e = Engine(freq, l)
+    l.record_fix("teh", "the")
+    l.record_undo("teh", "the")
+    assert e.suggest("teh") is None
+
+
+def test_accepted_pair_wins_close_call(freq):
+    l = Learned()
+    e = Engine(freq, l)
+    # "thsi" -> "this" normally; teach it something else to prove pairs win
+    l.record_fix("thsi", "thus")
+    l.record_fix("thsi", "thus")
+    assert e.suggest("thsi") == "thus"
+
+
+def test_lookup_is_fast(engine):
+    words = ["acommodate", "definately", "bceuase", "zzzzzzzzzzzz", "abcdefghijk"]
+    t = time.perf_counter()
+    for w in words:
+        engine.suggest(w)
+    per_word = (time.perf_counter() - t) / len(words)
+    assert per_word < 0.1
