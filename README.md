@@ -1,4 +1,4 @@
-# TypoFix
+# AutoFixer
 
 Adaptive autocorrect for Windows that works in every app. It fixes clear typos
 as you type (`bceuase` + space becomes `because `) with no approval step, learns
