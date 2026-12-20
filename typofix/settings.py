@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -22,6 +23,25 @@ DEFAULT_DISABLED_APPS = (
     "sublime_text.exe",
     "mintty.exe",
 )
+
+
+def write_file_safely(path: Path, text: str) -> None:
+    """Write via a temp file and swap it in, so a crash never leaves half a file.
+
+    Some AppData folders are redirected (e.g. to C:\WpSystem), where a rename
+    fails with "cannot move the file to a different disk drive"; then copy.
+    """
+    path = Path(path)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        os.replace(tmp, path)
+    except OSError:
+        shutil.copyfile(tmp, path)
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
 
 
 def data_dir() -> Path:
@@ -66,7 +86,4 @@ def load_settings(path: Path) -> Settings:
 
 
 def save_settings(settings: Settings, path: Path) -> None:
-    path = Path(path)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(settings), indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    write_file_safely(path, json.dumps(asdict(settings), indent=2))

@@ -6,7 +6,6 @@ No sentences, no keystroke log.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 KNOWN_AFTER = 3   # uses before an unknown word counts as yours
@@ -89,10 +88,9 @@ class Learned:
         return l
 
     def save(self, path: Path) -> None:
-        path = Path(path)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.to_json()), encoding="utf-8")
-        os.replace(tmp, path)
+        from typofix.settings import write_file_safely
+
+        write_file_safely(path, json.dumps(self.to_json()))
 
     @classmethod
     def load(cls, path: Path) -> "Learned":

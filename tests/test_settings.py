@@ -40,3 +40,16 @@ def test_toggle_app():
     assert s.is_app_disabled("notepad.exe")
     s.set_app_disabled("notepad.exe", False)
     assert not s.is_app_disabled("notepad.exe")
+
+
+def test_save_falls_back_when_rename_fails(tmp_path, monkeypatch):
+    import os
+
+    def broken_replace(a, b):
+        raise OSError(17, "The system cannot move the file to a different disk drive")
+
+    monkeypatch.setattr(os, "replace", broken_replace)
+    p = tmp_path / "settings.json"
+    save_settings(Settings(popup_seconds=7.0), p)
+    assert load_settings(p).popup_seconds == 7.0
+    assert not (tmp_path / "settings.tmp").exists()
