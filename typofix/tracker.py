@@ -55,17 +55,25 @@ POISON = "\0"  # stands in for a digit or symbol in the buffer, so lengths match
 
 
 class Tracker:
-    def __init__(self, decide: Callable[[str], str | None], on_word: Callable[[str], None] = lambda w: None):
+    def __init__(
+        self,
+        decide: Callable[[str], str | None],
+        on_word: Callable[[str], None] = lambda w: None,
+        on_correction: Callable[[str, str], None] = lambda typo, fix: None,
+    ):
         self.decide = decide
         self.on_word = on_word
+        self.on_correction = on_correction  # you fixed a finished word by hand: (what you typed, what it became)
         self.buf: list[str] = []
         self.poisoned = False  # the word's start isn't known (backspaced past what we tracked)
         self.last_fix: Fix | None = None
         self.fresh = False  # True right after a fix, until any other key
         self.since_reset = 0  # words finished since focus/cursor last changed
-        # The previous word as it's shown on screen, plus what was typed after it
-        # (space, punctuation), so backspacing into it picks it up again.
-        self._prev: tuple[str, str] | None = None
+        # The previous word as it's shown on screen, what was typed after it
+        # (space, punctuation) and what you originally typed, so backspacing
+        # into it picks it up again.
+        self._prev: tuple[str, str, str] | None = None
+        self._editing: str | None = None  # you backspaced into a word you'd typed as this
         self.capitalize_sentences = True
         self._sentence_ended = False  # last word ended with . ! ? (waiting for a space)
         self._sentence_start = False  # the next word starts a sentence
@@ -112,6 +120,7 @@ class Tracker:
         self.buf.clear()
         self.poisoned = False
         self._prev = None
+        self._editing = None
         self.since_reset = 0
         self._sentence_ended = self._sentence_start = False
         self._auto_capped = self._cap_declined = False
@@ -128,17 +137,19 @@ class Tracker:
                 self._auto_capped = False
                 self._cap_declined = True  # you deleted our capital: don't do it again here
         elif self._prev is not None:
-            word, tail = self._prev
+            word, tail, typed = self._prev
             tail = tail[:-1]
             if tail:
-                self._prev = (word, tail)
+                self._prev = (word, tail, typed)
             else:  # back at the end of the previous word
                 self._prev = None
                 self.buf = list(word)
                 self.poisoned = False
+                self._editing = typed
                 self._sentence_ended = self._sentence_start = False
         else:
             self.poisoned = True  # deleting into text we never saw: contents unknown
+            self._editing = None
         return None
 
     def revert_last(self) -> tuple[Edit, Fix] | None:
@@ -148,7 +159,7 @@ class Tracker:
         self.fresh = False
         self.buf.clear()
         self.poisoned = False
-        self._prev = (fix.typed, fix.ending)
+        self._prev = (fix.typed, fix.ending, fix.original)
         return Edit(len(fix.shown) + len(fix.ending), fix.typed + fix.ending), fix
 
     def _update_sentence(self, core: str, ending: str) -> None:
@@ -173,16 +184,19 @@ class Tracker:
         self._slash_pending = False
         self._tight = ending in (".", "(", "-", ":")
 
-    def _remember(self, shown: str, ending: str, unknown_start: bool) -> None:
+    def _remember(self, shown: str, ending: str, unknown_start: bool, typed: str) -> None:
         # "a lot" shows as two words; only the last one can be backspaced into.
         last = shown.rsplit(" ", 1)[-1]
-        self._prev = None if unknown_start or not last else (last, ending)
+        if last != shown:
+            typed = last
+        self._prev = None if unknown_start or not last else (last, ending, typed)
 
     def on_boundary(self, ending: str) -> tuple[Edit, Fix] | None:
         word = "".join(self.buf)
         unknown_start = self.poisoned
         poisoned = unknown_start or POISON in word
         declined = self._cap_declined
+        editing, self._editing = self._editing, None
         starts_sentence = self._sentence_start and not self.code_mode and not declined
         in_comment = self._in_comment
         after_tight = self._tight
@@ -195,9 +209,9 @@ class Tracker:
         self._update_sentence(core, ending)
         if not word:
             if self._prev is not None:
-                self._prev = (self._prev[0], self._prev[1] + ending)
+                self._prev = (self._prev[0], self._prev[1] + ending, self._prev[2])
             return None
-        self._remember(word, ending, unknown_start)
+        self._remember(word, ending, unknown_start, core)
         first_in_field = self.since_reset == 0
         self.since_reset = 0 if ending in _FIELD_ENDINGS else self.since_reset + 1
         if poisoned or not core:
@@ -219,12 +233,14 @@ class Tracker:
             and fixed[0].islower()
         ):
             fixed = fixed[0].upper() + fixed[1:]
+        if editing is not None and fixed.lower() != editing.lower():
+            self.on_correction(editing, fixed)
         if fixed == core:
             self.on_word(core)
             return None
         fix = Fix(core, fixed, ending, lead, trail)
         self.last_fix = fix
         self.fresh = True
-        self._remember(fix.shown, ending, unknown_start)
+        self._remember(fix.shown, ending, unknown_start, core)
         self.on_word(fixed)
         return Edit(len(word), fix.shown + ending), fix

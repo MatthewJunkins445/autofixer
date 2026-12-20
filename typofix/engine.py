@@ -158,6 +158,9 @@ def _build_index(freq: dict[str, int]) -> dict[str, list[str]]:
         return idx
 
 
+_CONTRACTION_FORMS = {v.lower() for v in CONTRACTIONS.values()}
+
+
 class Engine:
     def __init__(
         self,
@@ -176,6 +179,23 @@ class Engine:
                 threading.Thread(target=self._load_index, name="typofix-index", daemon=True).start()
             else:
                 self._load_index()
+
+    def is_plausible_correction(self, typo: str, fix: str) -> bool:
+        """Was changing `typo` into `fix` by hand fixing a typo (worth learning)?
+
+        Not if typo was already a real word (you changed your mind), if the
+        result isn't a word, or if the two are too different.
+        """
+        t, f = typo.lower(), fix.lower()
+        if len(t) < 3 or t == f or " " in t or " " in f:
+            return False
+        if not all(c.isalpha() or c == "'" for c in t + f):
+            return False
+        if self._is_known(t):
+            return False
+        if not (self._is_known(f) or f in _CONTRACTION_FORMS):
+            return False
+        return _osa_distance(t, f, 3) <= 3
 
     def _load_index(self) -> None:
         self._index = _build_index(self.freq)

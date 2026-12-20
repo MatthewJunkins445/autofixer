@@ -72,3 +72,12 @@ def test_add_word_is_known_immediately():
     l = Learned()
     l.add_word("Wazuh")
     assert l.is_known_to_user("wazuh")
+
+
+def test_hand_correction_beats_the_fix_you_rejected():
+    l = Learned()
+    for _ in range(2):
+        l.record_fix("becuz", "begun")  # TypoFix's own (wrong) fix...
+        l.record_correction("becuz", "because")  # ...which you corrected by hand
+    assert l.strongest_fix("becuz") == ("because", 2)
+    assert l.pair_strength("becuz", "begun") <= 0

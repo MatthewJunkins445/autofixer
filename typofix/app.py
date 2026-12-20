@@ -13,7 +13,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from typofix import apps, keyboard, uia_undo
-from typofix.engine import Engine, load_default_freq
+from typofix.engine import PAIR_WINS_AT, Engine, load_default_freq
 from typofix.keys import Backspace, Boundary, Char, Hotkey, KeyKind, Poison, Reset
 from typofix.learning import Learned
 from typofix.popup import Popup
@@ -50,7 +50,7 @@ class Controller:
         self.engine = Engine(
             load_default_freq(), self.learned, self.settings.fix_contractions, background_index=True
         )
-        self.tracker = Tracker(self.engine.suggest, self._record_word)
+        self.tracker = Tracker(self.engine.suggest, self._record_word, self._learn_correction)
         self.tracker.capitalize_sentences = self.settings.capitalize_sentences
         self.history: deque[HistoryItem] = deque(maxlen=HISTORY_SIZE)
         self.lock = threading.RLock()
@@ -193,6 +193,20 @@ class Controller:
     def _record_word(self, word: str) -> None:
         for part in word.split(" "):
             self.learned.record_word(part)
+
+    def _learn_correction(self, typo: str, fix: str) -> None:
+        """You fixed a word by hand. Caller (the hook, via the tracker) holds the lock."""
+        if not self.engine.is_plausible_correction(typo, fix):
+            return
+        self.learned.record_correction(typo, fix)
+        strength = self.learned.pair_strength(typo, fix)
+        if strength >= PAIR_WINS_AT:
+            self.learned.never.discard(typo.lower())  # you've shown (again) what you want
+        if strength == PAIR_WINS_AT:
+            shown_fix = fix if fix.startswith("I") else fix.lower()
+            self.ui.put(
+                lambda: self._message(f"Learned: “{typo.lower()}” → “{shown_fix}”. I'll fix it from now on.")
+            )
 
     def _latest_item(self, fix: Fix) -> HistoryItem | None:
         for item in self.history:
@@ -343,7 +357,7 @@ class Controller:
             self.learned = Learned.load(self.learned_path)
             self.engine.learned = self.learned
             self.engine.fix_contractions = self.settings.fix_contractions
-            self.tracker = Tracker(self.engine.suggest, self._record_word)
+            self.tracker = Tracker(self.engine.suggest, self._record_word, self._learn_correction)
             self.tracker.capitalize_sentences = self.settings.capitalize_sentences
             self.popup.seconds = self.settings.popup_seconds
             self.fg_hwnd = 0  # re-detect the app in front on the next key

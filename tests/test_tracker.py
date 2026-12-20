@@ -493,3 +493,62 @@ def test_no_immediate_capital_mid_sentence_or_in_code_mode():
     t2.on_boundary(".")
     t2.on_boundary(" ")
     assert t2.on_char("n") is None
+
+
+# --- noticing corrections you make by hand --------------------------------------------
+
+
+def make_learning():
+    corrections = []
+    t = Tracker(lambda w: FIXES.get(w), lambda w: None, lambda typo, fix: corrections.append((typo, fix)))
+    t.on_boundary(" ")
+    t.since_reset = 1
+    return t, corrections
+
+
+def test_hand_correction_after_backspacing_into_word_is_reported():
+    t, corrections = make_learning()
+    type_word(t, "becuz")
+    t.on_boundary(" ")
+    for _ in range(3):  # space, z, u
+        t.on_backspace()
+    type_word(t, "ause")
+    t.on_boundary(" ")
+    assert corrections == [("becuz", "because")]
+
+
+def test_correcting_our_fix_reports_what_you_originally_typed():
+    t, corrections = make_learning()
+    type_word(t, "teh")
+    t.on_boundary(" ")  # we showed "the"
+    t.on_char("x")
+    t.on_backspace()
+    t.on_backspace()  # space: back in "the"
+    t.on_backspace()
+    t.on_backspace()  # now "t"
+    type_word(t, "en")  # you meant "ten"
+    t.on_boundary(" ")
+    assert corrections == [("teh", "ten")]
+
+
+def test_no_report_when_word_unchanged_or_unknown_start():
+    t, corrections = make_learning()
+    type_word(t, "hello")
+    t.on_boundary(" ")
+    t.on_backspace()  # remove the space
+    t.on_boundary(" ")  # type it again: same word
+    assert corrections == []
+    t.on_reset()
+    t.on_backspace()  # into text we never saw
+    type_word(t, "abc")
+    t.on_boundary(" ")
+    assert corrections == []
+
+
+def test_no_report_for_new_words_typed_after_a_space():
+    t, corrections = make_learning()
+    type_word(t, "becuz")
+    t.on_boundary(" ")
+    type_word(t, "because")  # a new word, not an edit of the old one
+    t.on_boundary(" ")
+    assert corrections == []

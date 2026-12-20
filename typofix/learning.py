@@ -44,6 +44,16 @@ class Learned:
         k = _pair_key(typo, fix)
         self.pairs[k] = self.pairs.get(k, 0) + 1
 
+    def record_correction(self, typo: str, fix: str) -> None:
+        """You changed `typo` into `fix` by hand: learn it, and count it against
+        any other fix TypoFix made for the same typo."""
+        t, f = typo.lower(), fix.lower()
+        prefix = t + ">"
+        for k, v in list(self.pairs.items()):
+            if k.startswith(prefix) and k != prefix + f and v > 0:
+                self.pairs[k] = v - 1
+        self.record_fix(t, f)
+
     def record_undo(self, typo: str, fix: str) -> bool:
         """Weaken the pair (cancel the +1 and penalise). True if typo is now never-fix."""
         k = _pair_key(typo, fix)

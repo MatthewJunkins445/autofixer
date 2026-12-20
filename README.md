@@ -55,6 +55,14 @@ fixing that word instead.
   Capital-letter-only fixes aren't learned this way: switch capitals off in the
   tray if you don't want them.
 - A fix you've kept twice is applied even when the dictionary alone would be unsure.
+- **It learns your own typos from your corrections.** Finish a word, notice
+  it's wrong, backspace into it and fix it yourself: TypoFix records "you typed
+  `becuz`, you meant `because`". After you've made the same correction twice
+  it fixes that typo for you (and says so in the popup), even typos too far
+  off for the built-in rules. Only real typo fixes are learned: changing one
+  real word into another (`cat` → `dog`) is you changing your mind, and is
+  ignored. Corrections made by clicking elsewhere in the text aren't seen,
+  because TypoFix can't tell where the cursor went.
 
 ## When it stays out of the way
 

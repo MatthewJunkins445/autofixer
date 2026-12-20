@@ -192,3 +192,36 @@ def test_common_one_edit_fix_not_blocked_by_two_edit_words(freq):
     for _ in range(6):
         l.record_word("the")
     assert Engine(freq, l).suggest("Thier") == "Their"
+
+
+@pytest.mark.parametrize(
+    "typo, fix",
+    [("becuz", "because"), ("Becuz", "Because"), ("thnx", "thanks"), ("wnated", "wanted"), ("dont", "don't")],
+)
+def test_plausible_hand_corrections(engine, typo, fix):
+    assert engine.is_plausible_correction(typo, fix)
+
+
+@pytest.mark.parametrize(
+    "typo, fix",
+    [
+        ("cat", "dog"),  # both real words: you changed your mind, not a typo
+        ("becuz", "becuz"),  # no change
+        ("becuz", "xylophone"),  # too different
+        ("qwrtz", "zzqqx"),  # the "fix" isn't a word either
+        ("ab", "an"),  # too short to learn
+    ],
+)
+def test_implausible_hand_corrections(engine, typo, fix):
+    assert not engine.is_plausible_correction(typo, fix)
+
+
+def test_hand_correction_learned_after_two_times(freq):
+    l = Learned()
+    e = Engine(freq, l)
+    assert e.suggest("becuz") != "because"  # too far for the built-in rules
+    l.record_fix("becuz", "because")
+    assert e.suggest("becuz") != "because"  # once could be a one-off
+    l.record_fix("becuz", "because")
+    assert e.suggest("becuz") == "because"
+    assert e.suggest("Becuz") == "Because"
