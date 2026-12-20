@@ -66,3 +66,9 @@ def test_strongest_fix():
     l.record_fix("thsi", "thus")
     l.record_fix("thsi", "thus")
     assert l.strongest_fix("thsi") == ("thus", 2)
+
+
+def test_add_word_is_known_immediately():
+    l = Learned()
+    l.add_word("Wazuh")
+    assert l.is_known_to_user("wazuh")

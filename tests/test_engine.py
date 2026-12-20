@@ -138,3 +138,20 @@ def test_contraction_respects_never_fix(freq):
     l = Learned()
     l.never_fix("hes")
     assert Engine(freq, l).suggest("hes") is None
+
+
+@pytest.mark.parametrize(
+    "word", ["lol", "btw", "wifi", "json", "async", "oauth", "jwt", "regex", "ollama", "figma", "lmao", "kubectl"]
+)
+def test_slang_and_tech_words_left_alone(engine, word):
+    assert engine.suggest(word) is None
+
+
+@pytest.mark.parametrize("typo, fix", [("teh", "the"), ("adn", "and"), ("hte", "the"), ("nad", "and")])
+def test_three_letter_swaps_still_fixed(engine, typo, fix):
+    assert engine.suggest(typo) == fix
+
+
+@pytest.mark.parametrize("word", ["thw", "lok", "jsk"])
+def test_three_letter_non_swaps_left_alone(engine, word):
+    assert engine.suggest(word) is None

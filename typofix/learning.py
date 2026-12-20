@@ -31,6 +31,11 @@ class Learned:
     def user_count(self, word: str) -> int:
         return self.words.get(word.lower(), 0)
 
+    def add_word(self, word: str) -> None:
+        """Add a word to your dictionary straight away."""
+        w = word.lower()
+        self.words[w] = max(self.words.get(w, 0), KNOWN_AFTER)
+
     def is_known_to_user(self, word: str) -> bool:
         return self.user_count(word) >= KNOWN_AFTER
 

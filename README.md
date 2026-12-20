@@ -72,6 +72,12 @@ fixing that word instead.
   field (usernames, passwords, search boxes) are left alone.
 - Words with digits, ALL-CAPS, mixed case like `iPhone`, words of 1–2 letters,
   and anything it's unsure about (`wierd` could be *weird* or *wired*).
+- Chat slang and tech words the dictionary lacks (`lol`, `btw`, `wifi`, `json`,
+  `async`, `oauth`, `kubectl`…). Three-letter words are only fixed when two
+  letters are swapped (`teh` → `the`), never otherwise. Add your own words from
+  tray ▸ **Add word to dictionary…**
+- **Admin windows:** apps running as administrator are treated as Off (grey
+  icon), because Windows blocks TypoFix's keystrokes there.
 
 ## Privacy
 
@@ -88,7 +94,7 @@ about it. That's the same kind of hook autocorrect and hotkey tools use.
 ## Limits
 
 - English and the US keyboard layout only.
-- Apps running as administrator can't be corrected unless TypoFix also runs as
+- Apps running as administrator are skipped unless TypoFix also runs as
   administrator.
 - Fixes single words only; there's no grammar checking.
 

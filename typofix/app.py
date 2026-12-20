@@ -55,6 +55,8 @@ class Controller:
         self.current_app = ""
         self.last_app = ""  # last app in front that isn't TypoFix itself (for the tray)
         self.last_app_hwnd = 0
+        self.current_elevated = False
+        self.last_app_elevated = False
         self._icon_state: str | None = None
 
         self.popup = Popup(root, self.settings.popup_seconds)
@@ -146,9 +148,11 @@ class Controller:
         self.fg_hwnd = hwnd
         self.tracker.on_reset()
         self.current_app = apps.process_name(hwnd)
+        self.current_elevated = apps.is_elevated_beyond_us(hwnd)
         if hwnd and not apps.is_own_window(hwnd):
             self.last_app = self.current_app
             self.last_app_hwnd = hwnd
+            self.last_app_elevated = self.current_elevated
         self._apply_mode()
 
     def _apply_mode(self) -> None:
@@ -156,7 +160,7 @@ class Controller:
 
     def icon_state(self) -> str:
         """'normal', 'code' or 'off' for the app last in front (drives the tray icon)."""
-        if not self.settings.enabled:
+        if not self.settings.enabled or self.last_app_elevated:
             return "off"
         return self.settings.app_mode(self.last_app) if self.last_app else "normal"
 
@@ -166,6 +170,7 @@ class Controller:
             and bool(self.current_app)
             and not apps.is_own_window(self.fg_hwnd)
             and self.settings.app_mode(self.current_app) != "off"
+            and not self.current_elevated
             and not self.password.is_password
         )
 
@@ -274,6 +279,26 @@ class Controller:
         with self.lock:
             self.learned.never_fix(item.fix.original)
         self.ui.put(lambda: self._message(f"I won't fix “{item.fix.original}” again."))
+
+    def add_word(self) -> None:
+        self.ui.put(self._add_word_dialog)
+
+    def _add_word_dialog(self) -> None:
+        from tkinter import simpledialog
+
+        word = simpledialog.askstring(
+            "TypoFix", "Word to add to your dictionary (it will never be corrected):", parent=self.root
+        )
+        word = (word or "").strip()
+        if not word:
+            return
+        if " " in word or not all(c.isalpha() or c == "'" for c in word):
+            self._message("Only single words made of letters can be added.")
+            return
+        with self.lock:
+            self.learned.add_word(word)
+        self._save()
+        self._message(f"Added “{word}” to your dictionary.")
 
     def toggle_pause(self) -> None:
         with self.lock:

@@ -43,6 +43,8 @@ class Tray:
         self.icon.icon = self._icons[state]
         if self.c.paused:
             self.icon.title = "TypoFix (paused)"
+        elif self.c.last_app_elevated:
+            self.icon.title = f"TypoFix (off: {self.c.last_app} runs as administrator)"
         else:
             self.icon.title = f"TypoFix ({STATE_TEXT[state]} in {self.c.last_app or 'this app'})"
         try:
@@ -62,6 +64,7 @@ class Tray:
                 self._mode_item("Off", "off"),
             ), enabled=lambda _i: bool(c.last_app)),
             Item("Recent fixes", pystray.Menu(self._history_items)),
+            Item("Add word to dictionary…", lambda: c.add_word()),
             pystray.Menu.SEPARATOR,
             Item("Fix contractions (dont → don't)", lambda: c.toggle_contractions(),
                  checked=lambda _i: c.settings.fix_contractions),

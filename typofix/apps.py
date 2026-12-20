@@ -34,6 +34,62 @@ kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
 OWN_PID = os.getpid()
 
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+advapi32.GetTokenInformation.argtypes = [
+    wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)
+]
+kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+TOKEN_QUERY = 0x0008
+TOKEN_ELEVATION_CLASS = 20
+
+
+def _process_elevated(handle: int) -> bool | None:
+    """True/False, or None if the token can't be read."""
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(handle, TOKEN_QUERY, ctypes.byref(token)):
+        return None
+    try:
+        elevated = wintypes.DWORD()
+        size = wintypes.DWORD()
+        if not advapi32.GetTokenInformation(
+            token, TOKEN_ELEVATION_CLASS, ctypes.byref(elevated), ctypes.sizeof(elevated), ctypes.byref(size)
+        ):
+            return None
+        return bool(elevated.value)
+    finally:
+        kernel32.CloseHandle(token)
+
+
+SELF_ELEVATED = bool(_process_elevated(kernel32.GetCurrentProcess()))
+_elevated_cache: dict[int, tuple[int, bool]] = {}
+
+
+def is_elevated_beyond_us(hwnd: int) -> bool:
+    """True if the window's app runs as administrator and TypoFix doesn't.
+
+    Windows blocks simulated keystrokes into such windows, so a fix would
+    swallow your space without replacing the word.
+    """
+    if SELF_ELEVATED or not hwnd:
+        return False
+    pid = window_pid(hwnd)
+    cached = _elevated_cache.get(hwnd)
+    if cached and cached[0] == pid:
+        return cached[1]
+    result = True  # can't tell: assume we can't type into it
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if h:
+        try:
+            elevated = _process_elevated(h)
+            result = True if elevated is None else elevated
+        finally:
+            kernel32.CloseHandle(h)
+    if len(_elevated_cache) > 500:
+        _elevated_cache.clear()
+    _elevated_cache[hwnd] = (pid, result)
+    return result
+
 
 class GUITHREADINFO(ctypes.Structure):
     _fields_ = [

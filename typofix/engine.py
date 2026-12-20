@@ -65,7 +65,12 @@ class LearnedLike(Protocol):
 def load_default_freq() -> dict[str, int]:
     from spellchecker import SpellChecker
 
-    return dict(SpellChecker(distance=1).word_frequency.dictionary)
+    from typofix.vocab import EXTRA_COUNT, EXTRA_WORDS
+
+    freq = dict(SpellChecker(distance=1).word_frequency.dictionary)
+    for w in EXTRA_WORDS:
+        freq[w] = max(freq.get(w, 0), EXTRA_COUNT)
+    return freq
 
 
 def _edits1(word: str) -> dict[str, float]:
@@ -152,7 +157,12 @@ class Engine:
             return learned[0]
         e1 = _edits1(w)
         cands = {c: b for c, b in e1.items() if self._is_known(c)}
-        cands.update(self._splits(w))
+        if len(w) <= 3:
+            # Short words are often slang or abbreviations (lol, btw, jwt):
+            # only fix two swapped letters, like teh -> the.
+            cands = {c: b for c, b in cands.items() if b >= SWAP_BONUS}
+        else:
+            cands.update(self._splits(w))
         if not cands and DIST2_MIN_LEN <= len(w) <= DIST2_MAX_LEN:
             for mid, b1 in e1.items():
                 for c, b2 in _edits1_cached(mid).items():
