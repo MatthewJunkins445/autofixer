@@ -42,7 +42,7 @@ class Tray:
         state = self.c.icon_state()
         self.icon.icon = self._icons[state]
         if self.c.paused:
-            self.icon.title = "TypoFix (paused)"
+            self.icon.title = "TypoFix (off)"
         elif self.c.last_app_elevated:
             self.icon.title = f"TypoFix (off: {self.c.last_app} runs as administrator)"
         else:
@@ -57,7 +57,11 @@ class Tray:
         c = self.c
         Item = pystray.MenuItem
         return pystray.Menu(
-            Item(lambda _i: "Resume" if c.paused else "Pause everywhere  (Ctrl+Alt+P)", lambda: c.toggle_pause()),
+            Item(
+                lambda _i: "Turn on TypoFix" if c.paused or not c.hook.running else "Turn off TypoFix",
+                lambda: c.toggle_power(),
+            ),
+            pystray.Menu.SEPARATOR,
             Item(lambda _i: f"In {c.last_app or 'current app'}", pystray.Menu(
                 self._mode_item("Normal", "normal"),
                 self._mode_item("Code mode (comments only)", "code"),

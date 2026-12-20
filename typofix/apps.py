@@ -110,6 +110,11 @@ user32.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(GUITHREADINFO
 _name_cache: dict[int, tuple[int, str]] = {}
 
 
+def clear_caches() -> None:
+    _name_cache.clear()
+    _elevated_cache.clear()
+
+
 def foreground_hwnd() -> int:
     return user32.GetForegroundWindow() or 0
 

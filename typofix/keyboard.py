@@ -183,14 +183,29 @@ class KeyboardHook:
         self._kproc = HOOKPROC(self._keyboard_proc)
         self._mproc = HOOKPROC(self._mouse_proc)
 
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
     def start(self) -> None:
+        """Install the hooks on a fresh thread (safe to call again after stop())."""
+        if self.running:
+            return
+        self._down.clear()
+        self._ready.clear()
         self._thread = threading.Thread(target=self._run, name="typofix-hook", daemon=True)
         self._thread.start()
         self._ready.wait(5)
 
-    def stop(self) -> None:
-        if self._tid:
-            user32.PostThreadMessageW(self._tid, WM_QUIT, 0, 0)
+    def stop(self, timeout: float = 2.0) -> None:
+        """Remove the hooks. Don't call while holding a lock the hook callback takes."""
+        thread, tid = self._thread, self._tid
+        if tid:
+            user32.PostThreadMessageW(tid, WM_QUIT, 0, 0)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout)
+        self._thread = None
+        self._tid = 0
 
     def _run(self) -> None:
         self._tid = kernel32.GetCurrentThreadId()

@@ -55,7 +55,12 @@ fixing that word instead.
 
 ## When it stays out of the way
 
-- **Paused:** tray ▸ *Pause everywhere* or **Ctrl+Alt+P**.
+- **Turn off / Turn on:** first item in the tray menu. *Turn off* stops TypoFix
+  completely (the keyboard hook is removed). *Turn on* starts it fresh, and it
+  doubles as a **reset**: it reinstalls the hook, clears anything it was in
+  the middle of, and reloads `settings.json` and `learned.json` from disk, so
+  edits you made to them by hand apply. Use it if TypoFix ever seems stuck.
+- **Quick pause:** **Ctrl+Alt+P** pauses and resumes without unhooking.
 - **Per app:** tray ▸ *In code.exe* ▸ **Normal**, **Code mode** or **Off** (for
   whatever app you were last in). Terminals (Windows Terminal, PowerShell, cmd,
   Git Bash) and File Explorer (so renaming files is never "corrected") are off

@@ -310,6 +310,48 @@ class Controller:
         self._save()
         self._message(f"Added “{word}” to your dictionary.")
 
+    def turn_off(self) -> None:
+        """Stop completely: save, unhook the keyboard and mouse."""
+        with self.lock:
+            self.settings.enabled = False
+            self.tracker.on_reset()
+            self._save()
+        self.hook.stop()  # outside the lock: the hook callback takes it
+        self.ui.put(self.popup.hide)
+        self.ui.put(self.tray.refresh)
+        self.ui.put(lambda: self._message("TypoFix is off. Turn it back on from the tray."))
+
+    def turn_on(self) -> None:
+        """Start fresh. This is also the reset: hooks reinstalled, state cleared,
+        settings and learned words reloaded from disk (so hand edits apply)."""
+        was_running = self.hook.running
+        if was_running:
+            with self.lock:
+                self._save()  # keep what was learned since the last autosave
+        self.hook.stop()
+        with self.lock:
+            self.settings = load_settings(self.settings_path)
+            self.settings.enabled = True
+            self.learned = Learned.load(self.learned_path)
+            self.engine.learned = self.learned
+            self.engine.fix_contractions = self.settings.fix_contractions
+            self.tracker = Tracker(self.engine.suggest, self._record_word)
+            self.tracker.capitalize_sentences = self.settings.capitalize_sentences
+            self.popup.seconds = self.settings.popup_seconds
+            self.fg_hwnd = 0  # re-detect the app in front on the next key
+            self._icon_state = None
+            apps.clear_caches()
+            self._save_settings()
+        self.hook.start()
+        self.ui.put(self.tray.refresh)
+        self.ui.put(lambda: self._message("TypoFix is on."))
+
+    def toggle_power(self) -> None:
+        if self.settings.enabled and self.hook.running:
+            self.turn_off()
+        else:
+            self.turn_on()
+
     def toggle_pause(self) -> None:
         with self.lock:
             self.settings.enabled = not self.settings.enabled
