@@ -16,10 +16,14 @@ USER_WEIGHT = 0.5       # how much your own usage tips close calls
 MARGIN = 1.0            # best must beat runner-up by this (log10 => ~10x)
 PAIR_WINS_AT = 2        # a typo->fix you've accepted this often is applied directly
 FIRST_LETTER_PENALTY = 0.5  # people rarely mistype the first letter
+FIRST_LETTER_FAR_PENALTY = 1.5  # ...and when they do, it's a neighbouring key (qhen -> when, not then)
 SPLIT_BONUS = 0.5       # "alot" -> "a lot": a missing space
 SPLIT_MIN_FREQ = 10_000 # both halves of a split must be common words
 MIN_FREQ = 50           # words below this count are treated as unknown
-SHORT_SWAP_MIN_FREQ = 200_000  # a 3-letter word is only swapped into a very common word (teh -> the)
+SHORT_SWAP_MIN_FREQ = 200_000  # a 3-letter word is only fixed into a very common word (teh -> the)
+TWO_LETTER_MIN_FREQ = 1_000_000  # a 2-letter word is only swapped into a top word (fo -> of)
+COMMON_FREQ = 1_000_000  # a slip into a word this common...
+CLOSE_MARGIN = 0.3       # ...only needs to be ~2x likelier than the runner-up (yoi -> you)
 DIST2_PENALTY = 2.0     # two edits away must be ~100x more common to beat one edit away
 DIST2_TARGET_MIN_FREQ = 1000  # only common words are worth jumping two edits for
 DIST2_IF_BEST_BELOW = 20_000  # look two edits away only if the best one-edit match is rarer (acutaly)
@@ -92,13 +96,27 @@ def _edits1(word: str) -> dict[str, float]:
             put(a + b[1:], first)  # delete
             for c in LETTERS:  # substitute
                 if c != b[0]:
-                    adj = ADJACENT_BONUS if c in ADJACENT.get(b[0], ()) else 0.0
-                    put(a + c + b[1:], adj + first)
+                    if c in ADJACENT.get(b[0], ()):
+                        put(a + c + b[1:], ADJACENT_BONUS + first)
+                    else:
+                        put(a + c + b[1:], -FIRST_LETTER_FAR_PENALTY if not a else 0.0)
         if len(b) > 1 and b[0] != b[1]:  # swap
             put(a + b[1] + b[0] + b[2:], SWAP_BONUS)
         for c in LETTERS:  # insert
             put(a + c + b, first)
     out.pop(word, None)
+    return out
+
+
+def _slips(word: str) -> set[str]:
+    """Strings one finger-slip away: two neighbours swapped, or a key next to the right one."""
+    out = set()
+    for i in range(len(word)):
+        for c in ADJACENT.get(word[i], ()):
+            out.add(word[:i] + c + word[i + 1:])
+        if i + 1 < len(word) and word[i] != word[i + 1]:
+            out.add(word[:i] + word[i + 1] + word[i] + word[i + 2:])
+    out.discard(word)
     return out
 
 
@@ -236,7 +254,7 @@ class Engine:
             if style == "title":
                 fixed = fixed[0].upper() + fixed[1:]
             return fixed if fixed != word else None
-        if len(word) < 3 or self._is_known(w) or "'" in w:
+        if len(word) < 2 or self._is_known(w) or "'" in w:
             return None
         best = self._best(w)
         if best is None:
@@ -267,12 +285,19 @@ class Engine:
             return learned[0]
         e1 = _edits1(w)
         cands = {c: b for c, b in e1.items() if self._is_known(c)}
-        if len(w) <= 3:
-            # Short words are often slang or abbreviations (lol, btw, app):
-            # only fix two swapped letters into a very common word, like teh -> the.
+        if len(w) == 2:
+            # Only two swapped letters into a top word: fo -> of, ym -> my.
             cands = {
                 c: b for c, b in cands.items()
-                if b >= SWAP_BONUS and self.freq.get(c, 0) >= SHORT_SWAP_MIN_FREQ
+                if b >= SWAP_BONUS and self.freq.get(c, 0) >= TWO_LETTER_MIN_FREQ
+            }
+        elif len(w) == 3:
+            # Short words are often slang or abbreviations (lol, btw, app): only
+            # fix a finger slip into a very common word, like teh -> the, thw -> the.
+            slips = _slips(w)
+            cands = {
+                c: b for c, b in cands.items()
+                if c in slips and self.freq.get(c, 0) >= SHORT_SWAP_MIN_FREQ
             }
         else:
             cands.update(self._splits(w))
@@ -293,9 +318,12 @@ class Engine:
             user = USER_WEIGHT * math.log10(self.learned.user_count(c) + 1)
             scored.append((base + user + bonus, c))
         scored.sort(reverse=True)
-        if len(scored) > 1 and scored[0][0] - scored[1][0] < MARGIN:
-            return None
         best = scored[0][1]
+        if len(scored) > 1:
+            lead = scored[0][0] - scored[1][0]
+            close_ok = best in _slips(w) and self.freq.get(best, 0) >= COMMON_FREQ
+            if lead < (CLOSE_MARGIN if close_ok else MARGIN):
+                return None
         if self.learned.pair_strength(w, best) <= -2:
             return None  # you've undone this exact fix more often than you kept it
         return best

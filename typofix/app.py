@@ -132,12 +132,7 @@ class Controller:
             elif isinstance(kind, Reset):
                 self.tracker.on_reset()
             elif isinstance(kind, Backspace):
-                result = self.tracker.on_backspace()
-                if result:
-                    edit, fix = result
-                    keyboard.send_edit(edit)
-                    self._after_undo(self._latest_item(fix))
-                    return True
+                self.tracker.on_backspace()
             elif isinstance(kind, Boundary):
                 result = self.tracker.on_boundary(kind.ending)
                 if result:
@@ -207,12 +202,6 @@ class Controller:
             self.ui.put(
                 lambda: self._message(f"Learned: “{typo.lower()}” → “{shown_fix}”. I'll fix it from now on.")
             )
-
-    def _latest_item(self, fix: Fix) -> HistoryItem | None:
-        for item in self.history:
-            if item.fix is fix:
-                return item
-        return None
 
     def _after_undo(self, item: HistoryItem | None) -> None:
         """Learning + UI after a fix was reverted. Caller holds the lock."""

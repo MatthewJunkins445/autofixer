@@ -141,7 +141,7 @@ def test_contraction_respects_never_fix(freq):
 
 
 @pytest.mark.parametrize(
-    "word", ["lol", "btw", "wifi", "json", "async", "oauth", "jwt", "regex", "ollama", "figma", "lmao", "kubectl"]
+    "word", ["lol", "btw", "wifi", "json", "async", "oauth", "jwt", "regex", "ollama", "figma", "lmao", "kubectl", "bae", "idek", "ddos"]
 )
 def test_slang_and_tech_words_left_alone(engine, word):
     assert engine.suggest(word) is None
@@ -152,9 +152,30 @@ def test_three_letter_swaps_still_fixed(engine, typo, fix):
     assert engine.suggest(typo) == fix
 
 
-@pytest.mark.parametrize("word", ["thw", "lok", "jsk"])
-def test_three_letter_non_swaps_left_alone(engine, word):
+@pytest.mark.parametrize("word", ["lok", "jsk", "gor"])
+def test_three_letter_non_slips_left_alone(engine, word):
     assert engine.suggest(word) is None
+
+
+@pytest.mark.parametrize("typo, fix", [("thw", "the"), ("yoi", "you"), ("rhe", "the")])
+def test_three_letter_neighbour_key_slips_fixed(engine, typo, fix):
+    assert engine.suggest(typo) == fix
+
+
+@pytest.mark.parametrize("typo, fix", [("fo", "of"), ("ym", "my"), ("eb", "be")])
+def test_two_letter_swaps_fixed(engine, typo, fix):
+    assert engine.suggest(typo) == fix
+
+
+@pytest.mark.parametrize("word", ["og", "ew", "rn", "ty", "np", "zq", "xj"])
+def test_two_letter_slang_and_junk_left_alone(engine, word):
+    assert engine.suggest(word) is None
+
+
+@pytest.mark.parametrize("typo, fix", [("qhen", "when"), ("qould", "would")])
+def test_wrong_first_letter_is_a_neighbouring_key(engine, typo, fix):
+    # qhen is one letter from both "when" and "then", but q sits next to w
+    assert engine.suggest(typo) == fix
 
 
 @pytest.mark.parametrize("word", ["alt", "app", "apps", "itt", "bne", "ctrl"])

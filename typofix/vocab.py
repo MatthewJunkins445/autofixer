@@ -11,7 +11,7 @@ lol lols lmao lmfao rofl btw idk idc tbh imo imho omg omw ngl smh fyi afaik iirc
 ttyl irl ikr nvm pls plz thx ty np yw wyd hbu gg wp ez fr rn lowkey highkey gonna wanna
 gotta kinda sorta dunno yeah yea nah nope yep yup ok okay kk hmm hmmm ugh meh lmk asap
 tho cuz bc ya bro sis fam vibe vibes sus noob noobs emoji emojis meme memes selfie selfies
-haha hahaha hehe xd ofc ily wtf wth jk tldr
+haha hahaha hehe xd ofc ily wtf wth jk tldr og ew bae idek istg wya iykyk ong
 """
 
 TECH = """
@@ -31,7 +31,7 @@ dicts int str bool args kwargs param params llm llms ollama openai anthropic cla
 gpt gemini copilot huggingface pytorch tensorflow figma notion slack discord reddit twitch
 tiktok youtube instagram whatsapp spotify netflix iphone ipad android airpods bluetooth
 splunk sysmon wazuh semgrep mitre siem soc edr xdr cve cves malware phishing ransomware
-pentest pentesting infosec appsec devsecops yara suricata zeek kibana grafana prometheus
+ddos pentest pentesting infosec appsec devsecops yara suricata zeek kibana grafana prometheus
 datadog
 """
 

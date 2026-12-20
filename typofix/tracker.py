@@ -127,9 +127,8 @@ class Tracker:
         self._line_known = self._in_comment = False
         self._after_space = self._slash_pending = self._tight = False
 
-    def on_backspace(self) -> tuple[Edit, Fix] | None:
-        if self.fresh and not self.buf:
-            return self.revert_last()
+    def on_backspace(self) -> None:
+        """A plain Backspace. It never undoes a fix (that's Alt+Z or the popup)."""
         self.fresh = False
         if self.buf:
             self.buf.pop()

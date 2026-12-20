@@ -32,18 +32,17 @@ def test_no_fix_records_word():
     assert words == ["hello"]
 
 
-def test_backspace_right_after_fix_reverts():
+def test_backspace_right_after_fix_is_a_normal_backspace():
     t, _ = make()
     type_word(t, "teh")
-    t.on_boundary(",")
-    edit, fix = t.on_backspace()
-    assert edit == Edit(len("the,"), "teh,")
-    assert fix.original == "teh"
-    # a second backspace is a normal backspace
-    assert t.on_backspace() is None
+    t.on_boundary(",")  # shown as "the,"
+    assert t.on_backspace() is None  # deletes the comma, nothing undone
+    assert t.fresh is False
+    type_word(t, "n")  # "then"
+    assert t.on_boundary(" ") is None
 
 
-def test_typing_after_fix_disables_backspace_revert():
+def test_typing_after_fix_still_leaves_backspace_alone():
     t, _ = make()
     type_word(t, "teh")
     t.on_boundary(" ")
@@ -247,7 +246,7 @@ def test_capital_at_word_end_when_not_done_while_typing():
     edit, fix = t.on_boundary(" ")
     assert edit == Edit(6, "Thanks ")
     assert fix.spelling_changed is False
-    edit, _ = t.on_backspace()  # and Backspace reverts it
+    edit, _ = t.revert_last()  # and undo puts it back
     assert edit == Edit(7, "thanks ")
 
 

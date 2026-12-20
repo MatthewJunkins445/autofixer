@@ -20,7 +20,10 @@ without a console window, or tick **Start with Windows** in the tray menu.
 
 ## What it fixes
 
-- **Typos:** `bceuase` → `because`, `teh` → `the`, `alot` → `a lot`.
+- **Typos:** `bceuase` → `because`, `teh` → `the`, `alot` → `a lot`. Short
+  words too, when it's a clear finger slip into a very common word: `thw` →
+  `the`, `fo` → `of`. Other 2- and 3-letter words are left alone, because
+  they're often slang or abbreviations.
 - **Contractions:** `dont` → `don't`, `im` → `I'm`, `youre` → `you're`. Forms
   that are also real words (`its`, `lets`, `well`, `were`, `ill`, `wed`, `id`)
   are left alone.
@@ -29,8 +32,9 @@ without a console window, or tick **Start with Windows** in the tray menu.
   `ok. Thanks`). Backspace that capital and the word stays lowercase. Not after
   abbreviations like `e.g.`, `etc.`, `Mr.` or an ellipsis `...`, and not right
   after you click somewhere, because it can't tell where in a sentence you are.
-- **Backspacing is fine:** fix a letter mid-word, or backspace into the word
-  you just finished, and the word is still checked when you finish it again.
+- **Backspacing is fine:** Backspace is always just Backspace (it never undoes
+  a fix). Fix a letter mid-word, or backspace into the word you just finished,
+  and the word is still checked when you finish it again.
 
 Contractions and capitals each have an on/off switch in the tray menu.
 
@@ -38,7 +42,6 @@ Contractions and capitals each have an on/off switch in the tray menu.
 
 | How | When it works |
 | --- | --- |
-| **Backspace** right after the fix | Every app. Puts back what you typed and keeps the space. |
 | **Undo** in the popup near your text | Every app while the fix is the last thing you typed. After you've kept typing, apps whose text Windows can edit (Notepad, Word, most browsers, standard text boxes). |
 | **Alt+Z** | Undoes the latest fix in the window you're in, up to 2 minutes old (same rules as the popup). When there's nothing to undo, Alt+Z goes to the app as normal. |
 | Tray ▸ **Recent fixes** | The last 20 fixes: *Undo* or *Never fix this word*. |
