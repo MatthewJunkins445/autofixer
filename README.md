@@ -57,12 +57,20 @@ with Windows entry. You can then delete `%APPDATA%\TypoFix`.
 
 Contractions and capitals each have an on/off switch in the tray menu.
 
+## Seeing a fix
+
+When AutoFixer corrects a word, the word flashes blue for a moment, then
+fades. Nothing pops up and nothing takes focus; clicks pass straight through
+the flash. In apps whose text Windows can read (Notepad, Word, most browsers,
+standard text boxes) it lands exactly on the word. Elsewhere it's placed from
+the text cursor, which is close but can be a little off, and in apps that
+expose neither there's no flash.
+
 ## Undo a fix
 
 | How | When it works |
 | --- | --- |
-| **Undo** in the popup near your text | Every app while the fix is the last thing you typed. After you've kept typing, apps whose text Windows can edit (Notepad, Word, most browsers, standard text boxes). |
-| **Alt+Z** | Undoes the latest fix in the window you're in, up to 2 minutes old (same rules as the popup). When there's nothing to undo, Alt+Z goes to the app as normal. |
+| **Alt+Z** | Undoes the latest fix in the window you're in, up to 2 minutes old. Works in every app while the fix is the last thing you typed; after you've kept typing, in apps whose text Windows can edit (Notepad, Word, most browsers, standard text boxes). When there's nothing to undo, Alt+Z goes to the app as normal. |
 | Tray ▸ **Recent fixes** | The last 20 fixes: *Undo* or *Never fix this word*. |
 
 When an older fix can't be edited in that app, AutoFixer says so and stops
@@ -80,7 +88,7 @@ fixing that word instead.
 - **It learns your own typos from your corrections.** Finish a word, notice
   it's wrong, backspace into it and fix it yourself: AutoFixer records "you typed
   `becuz`, you meant `because`". After you've made the same correction twice
-  it fixes that typo for you (and says so in the popup), even typos too far
+  it fixes that typo for you (and says so in a small notice), even typos too far
   off for the built-in rules. Only real typo fixes are learned: changing one
   real word into another (`cat` → `dog`) is you changing your mind, and is
   ignored. Corrections made by clicking elsewhere in the text aren't seen,

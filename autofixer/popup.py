@@ -1,14 +1,13 @@
-"""Small popup near the text cursor: "bceuase -> because  [Undo]".
+"""Small notice near the text cursor ("Learned: ...", "AutoFixer is off.").
 
-It never takes focus from the app you're typing in (WS_EX_NOACTIVATE), so
-clicking Undo leaves your cursor where it was.
+It never takes focus from the app you're typing in (WS_EX_NOACTIVATE).
+Fixes themselves are shown by the blue flash (flash.py), not here.
 """
 from __future__ import annotations
 
 import ctypes
 import tkinter as tk
 from ctypes import wintypes
-from typing import Callable
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -23,7 +22,7 @@ HWND_TOPMOST = wintypes.HWND(-1)
 SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x1, 0x10, 0x40
 SW_HIDE = 0
 
-BG, FG, MUTED, ACCENT = "#1f2328", "#f0f3f6", "#9aa4af", "#58a6ff"
+BG, MUTED = "#1f2328", "#9aa4af"
 FONT = ("Segoe UI", 10)
 
 
@@ -35,15 +34,11 @@ class Popup:
         self.win.overrideredirect(True)
         self.win.configure(bg=BG, padx=10, pady=6)
         self.win.attributes("-alpha", 0.96)
-        self.text = tk.Label(self.win, bg=BG, fg=FG, font=FONT)
+        self.text = tk.Label(self.win, bg=BG, fg=MUTED, font=FONT)
         self.text.pack(side="left")
-        self.undo = tk.Label(self.win, text="Undo", bg=BG, fg=ACCENT, font=FONT + ("underline",), cursor="hand2", padx=8)
-        self.undo.pack(side="left")
-        self.undo.bind("<Button-1>", self._clicked)
-        for w in (self.win, self.text, self.undo):
+        for w in (self.win, self.text):
             w.bind("<Enter>", self._hover_in)
             w.bind("<Leave>", self._hover_out)
-        self._on_undo: Callable[[], None] | None = None
         self._hide_job: str | None = None
         self._hovering = False
         self.rect: tuple[int, int, int, int] | None = None  # visible screen rect, read by the mouse hook
@@ -58,16 +53,8 @@ class Popup:
         r = self.rect
         return bool(r) and r[0] <= x <= r[2] and r[1] <= y <= r[3]
 
-    def show_fix(self, typed: str, shown: str, x: int, y: int, on_undo: Callable[[], None]) -> None:
-        self.text.configure(text=f"{typed}  →  {shown}", fg=FG)
-        self.undo.pack(side="left")
-        self._on_undo = on_undo
-        self._place(x, y)
-
     def show_message(self, message: str, x: int, y: int) -> None:
-        self.text.configure(text=message, fg=MUTED)
-        self.undo.pack_forget()
-        self._on_undo = None
+        self.text.configure(text=message)
         self._place(x, y)
 
     def hide(self) -> None:
@@ -101,10 +88,3 @@ class Popup:
 
     def _hover_out(self, _e) -> None:
         self._hovering = False
-
-    def _clicked(self, _e) -> str:
-        cb = self._on_undo
-        self.hide()
-        if cb:
-            cb()
-        return "break"

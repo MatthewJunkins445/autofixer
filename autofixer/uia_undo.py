@@ -1,8 +1,8 @@
-"""Undo an older fix by editing the focused text field through UI Automation.
+"""Find a word in the focused text field, to undo a fix or to flash it.
 
-Used when you've kept typing after a fix, so Backspace can't reach it.
-Works in apps that expose their text (Notepad, Word, most browsers); returns
-False elsewhere.
+Uses UI Automation in apps that expose their text (Notepad, Word, most
+browsers) and window messages in classic Win32 text boxes. Undo returns
+False elsewhere; word_rect falls back to an estimate from the text cursor.
 """
 from __future__ import annotations
 
@@ -41,14 +41,44 @@ def undo_in_focused(typed: str, shown: str) -> bool:
         return False
 
 
+def word_rect(shown: str) -> tuple[int, int, int, int] | None:
+    """Screen rect (left, top, right, bottom) of the nearest whole-word `shown` before the
+    cursor, when the app exposes its text; otherwise None."""
+    try:
+        import uiautomation as auto
+    except Exception:
+        auto = None
+    if auto is not None:
+        with auto.UIAutomationInitializerInThread():
+            try:
+                rect = _rect_uia(auto, shown)
+                if rect:
+                    return rect
+            except Exception:
+                log.info("UIA word rect failed", exc_info=True)
+    try:
+        return _rect_win32_edit(shown)
+    except Exception:
+        log.info("Win32 edit word rect failed", exc_info=True)
+        return None
+
+
+def union_rect(rects) -> tuple[int, int, int, int] | None:
+    rects = [r for r in rects if r[2] > r[0] and r[3] > r[1]]
+    if not rects:
+        return None
+    return (min(r[0] for r in rects), min(r[1] for r in rects),
+            max(r[2] for r in rects), max(r[3] for r in rects))
+
+
 def _last_whole_word(text: str, word: str) -> int:
     pattern = rf"(?<![\w']){re.escape(word)}(?![\w'])"
     matches = list(re.finditer(pattern, text))
     return matches[-1].start() if matches else -1
 
 
-def _undo_win32_edit(typed: str, shown: str) -> bool:
-    """Fallback for classic Win32 Edit controls, which have no UIA TextPattern."""
+def _win32_edit_find(shown: str):
+    """For classic Win32 Edit controls (no UIA TextPattern): (hwnd, send, caret, start) or None."""
     import ctypes
     from ctypes import wintypes
 
@@ -66,24 +96,32 @@ def _undo_win32_edit(typed: str, shown: str) -> bool:
             return None
         return res.value
 
-    WM_GETTEXT, WM_GETTEXTLENGTH, EM_GETSEL, EM_SETSEL = 0x0D, 0x0E, 0xB0, 0xB1
+    WM_GETTEXT, WM_GETTEXTLENGTH, EM_GETSEL = 0x0D, 0x0E, 0xB0
     hwnd = apps.focused_hwnd()
     if not hwnd or apps.class_name(hwnd).lower() != "edit":
-        return False
+        return None
     length = send(hwnd, WM_GETTEXTLENGTH)
     if length is None or length > 60000:
-        return False
+        return None
     buf = ctypes.create_unicode_buffer(length + 1)
     if send(hwnd, WM_GETTEXT, length + 1, ctypes.addressof(buf)) is None:
-        return False
-    text = buf.value
+        return None
     sel = send(hwnd, EM_GETSEL)
     if sel is None:
-        return False
+        return None
     caret = (sel >> 16) & 0xFFFF
-    start = _last_whole_word(text[:caret], shown)
+    start = _last_whole_word(buf.value[:caret], shown)
     if start < 0:
+        return None
+    return hwnd, send, caret, start
+
+
+def _undo_win32_edit(typed: str, shown: str) -> bool:
+    found = _win32_edit_find(shown)
+    if found is None:
         return False
+    hwnd, send, caret, start = found
+    EM_SETSEL = 0xB1
     send(hwnd, EM_SETSEL, start, start + len(shown))
     time.sleep(0.03)
     send_text(typed)
@@ -93,19 +131,53 @@ def _undo_win32_edit(typed: str, shown: str) -> bool:
     return True
 
 
-def _undo(auto, typed: str, shown: str) -> bool:
+def _rect_win32_edit(shown: str) -> tuple[int, int, int, int] | None:
+    import ctypes
+
+    from autofixer import apps
+
+    found = _win32_edit_find(shown)
+    if found is None:
+        return None
+    hwnd, send, caret, start = found
+    EM_POSFROMCHAR = 0xD6
+
+    def pos(i: int) -> tuple[int, int] | None:
+        res = send(hwnd, EM_POSFROMCHAR, i)
+        if res is None or res & 0xFFFFFFFF == 0xFFFFFFFF:
+            return None
+        return ctypes.c_short(res & 0xFFFF).value, ctypes.c_short((res >> 16) & 0xFFFF).value
+
+    first, last = pos(start), pos(start + len(shown) - 1)
+    if first is None or last is None or first[1] != last[1]:
+        return None  # wrapped across lines: skip rather than draw a wrong box
+    after = pos(start + len(shown))
+    if after is not None and after[1] == first[1]:
+        right = after[0]
+    else:  # the word ends the text: add an average letter's width
+        right = last[0] + (last[0] - first[0]) // max(len(shown) - 1, 1)
+    height = apps.caret_client_height() or 16
+    top_left = apps.client_to_screen(hwnd, first[0], first[1])
+    bottom_right = apps.client_to_screen(hwnd, right, first[1] + height)
+    if top_left is None or bottom_right is None:
+        return None
+    return top_left + bottom_right
+
+
+def _uia_find(auto, shown: str):
+    """(text pattern, document range, caret range, found range) or None."""
     Start, End = auto.TextPatternRangeEndpoint.Start, auto.TextPatternRangeEndpoint.End
     Char = auto.TextUnit.Character
     ctrl = auto.GetFocusedControl()
     if ctrl is None:
-        return False
+        return None
     tp = ctrl.GetPattern(auto.PatternId.TextPattern)
     if tp is None:
-        return False
+        return None
     doc = tp.DocumentRange
     sel = tp.GetSelection()
     if not sel:
-        return False
+        return None
     caret = sel[0]
 
     search = doc.Clone()
@@ -127,7 +199,25 @@ def _undo(auto, typed: str, shown: str) -> bool:
             break
         search.MoveEndpointByRange(End, r, Start, waitTime=0)
     if found is None:
+        return None
+    return tp, doc, caret, found
+
+
+def _rect_uia(auto, shown: str) -> tuple[int, int, int, int] | None:
+    hit = _uia_find(auto, shown)
+    if hit is None:
+        return None
+    rects = hit[3].GetBoundingRectangles()
+    return union_rect([(r.left, r.top, r.right, r.bottom) for r in rects])
+
+
+def _undo(auto, typed: str, shown: str) -> bool:
+    Start, End = auto.TextPatternRangeEndpoint.Start, auto.TextPatternRangeEndpoint.End
+    Char = auto.TextUnit.Character
+    hit = _uia_find(auto, shown)
+    if hit is None:
         return False
+    tp, doc, caret, found = hit
 
     # Remember how far the cursor was past the word, to put it back afterwards.
     gap = found.Clone()

@@ -16,9 +16,10 @@ from autofixer import apps, keyboard, uia_undo
 from autofixer.engine import PAIR_WINS_AT, Engine, load_default_freq
 from autofixer.keys import Backspace, Boundary, Char, Hotkey, KeyKind, Poison, Reset
 from autofixer.learning import Learned
+from autofixer.flash import Flash, estimate_rect
 from autofixer.popup import Popup
 from autofixer.settings import Settings, data_dir, load_settings, save_settings
-from autofixer.tracker import Fix, Tracker
+from autofixer.tracker import POISON, Fix, Tracker
 
 log = logging.getLogger("autofixer")
 
@@ -28,6 +29,7 @@ WATCHDOG_MS = 2_000
 HOOK_STALE_MS = 2_000  # Windows saw input this long after our hook last did: the hook was dropped
 UNDO_HOTKEY_SECONDS = 120  # Alt+Z only reaches back this far; after that the app gets the key
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+FLASH_DELAY_S = 0.06  # give the app time to draw the fixed word before looking for it
 
 
 @dataclass
@@ -64,7 +66,9 @@ class Controller:
         self.last_app_elevated = False
         self._icon_state: str | None = None
 
-        self.popup = Popup(root, self.settings.popup_seconds)
+        self.popup = Popup(root, self.settings.popup_seconds)  # notices like "Learned: ..."
+        self.flash = Flash(root)
+        self._flash_q: queue.Queue = queue.Queue()
         self.password = apps.PasswordWatcher()
         self.hook = keyboard.KeyboardHook(self.on_key, self.on_click)
         from autofixer.tray import Tray
@@ -80,6 +84,7 @@ class Controller:
         except OSError:
             log.warning("could not update the Start with Windows entry", exc_info=True)
         self.password.start()
+        threading.Thread(target=self._flash_worker, name="autofixer-flash", daemon=True).start()
         self.hook.start()
         self.tray.start()
         self.root.after(30, self._pump_ui)
@@ -148,7 +153,8 @@ class Controller:
                     self.history.appendleft(item)
                     if fix.spelling_changed:
                         self.learned.record_fix(fix.original, fix.fixed)
-                    self.ui.put(lambda i=item: self._show_fix(i))
+                    self._flash_q.put((item, time.monotonic()))
+                    self.ui.put(self.tray.refresh)
                     return True
             return False
 
@@ -214,6 +220,7 @@ class Controller:
         if item is None or item.undone:
             return
         item.undone = True
+        self.ui.put(self.flash.hide)
         # Capital-letter-only fixes aren't learned; turn them off in the tray instead.
         never = item.fix.spelling_changed and self.learned.record_undo(item.fix.original, item.fix.fixed)
         if never:
@@ -242,10 +249,35 @@ class Controller:
             return rect[2] - 320, rect[3] - 90
         return self.root.winfo_screenwidth() - 340, self.root.winfo_screenheight() - 120
 
-    def _show_fix(self, item: HistoryItem) -> None:
-        x, y = self._popup_anchor()
-        self.popup.show_fix(item.fix.typed, item.fix.shown, x, y, lambda: self.undo_item(item))
-        self.tray.refresh()
+    def _flash_worker(self) -> None:
+        """Finds each fixed word on screen and flashes it blue. Runs on its own
+        thread because looking through an app's text can take a while."""
+        while True:
+            item, queued = self._flash_q.get()
+            while not self._flash_q.empty():  # typing fast: only the newest fix flashes
+                item, queued = self._flash_q.get()
+            wait = FLASH_DELAY_S - (time.monotonic() - queued)
+            if wait > 0:
+                time.sleep(wait)
+            with self.lock:
+                if item.undone or not self.history or self.history[0] is not item or item.hwnd != self.fg_hwnd:
+                    continue
+                after = item.fix.ending + "".join(self.tracker.buf).replace(POISON, "0")
+            try:
+                rect = uia_undo.word_rect(item.fix.shown)
+                caret = None if rect or item.fix.ending in ("\n", "\t") else apps.caret_rect()
+            except Exception:
+                log.info("could not find the fixed word to flash", exc_info=True)
+                continue
+            if rect:
+                self.ui.put(lambda r=rect: self.flash.show(r))
+            elif caret:  # the app doesn't expose its text: place it from the caret
+                self.ui.put(lambda c=caret, w=item.fix.shown, a=after: self._flash_estimate(c, w, a))
+
+    def _flash_estimate(self, caret, word: str, after: str) -> None:
+        rect = estimate_rect(caret, word, after, self.flash.measure)
+        if rect:
+            self.flash.show(rect)
 
     def _message(self, text: str) -> None:
         x, y = self._popup_anchor()
@@ -335,6 +367,7 @@ class Controller:
             self._save()
         self.hook.stop()  # outside the lock: the hook callback takes it
         self.ui.put(self.popup.hide)
+        self.ui.put(self.flash.hide)
         self.ui.put(self.tray.refresh)
         self.ui.put(lambda: self._message("AutoFixer is off. Turn it back on from the tray."))
 

@@ -174,18 +174,65 @@ def class_name(hwnd: int) -> str:
     return buf.value
 
 
-def caret_screen_pos() -> tuple[int, int] | None:
-    """Bottom-left of the system caret in screen pixels, if the app exposes one."""
+user32.GetWindowDpiAwarenessContext.argtypes = [wintypes.HWND]
+user32.GetWindowDpiAwarenessContext.restype = ctypes.c_void_p
+user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+user32.LogicalToPhysicalPointForPerMonitorDPI.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+
+
+def client_to_screen(hwnd: int, x: int, y: int) -> tuple[int, int] | None:
+    """A point in a window's client area, in real screen pixels.
+
+    Apps that aren't DPI-aware report positions in scaled-down units on a
+    high-DPI display (half size at 200%), so the point is read in the window's
+    own units and then converted. For DPI-aware apps nothing changes.
+    """
+    ctx = user32.GetWindowDpiAwarenessContext(hwnd)
+    old = user32.SetThreadDpiAwarenessContext(ctx) if ctx else None
+    try:
+        pt = wintypes.POINT(x, y)
+        if not user32.ClientToScreen(hwnd, ctypes.byref(pt)):
+            return None
+        user32.LogicalToPhysicalPointForPerMonitorDPI(hwnd, ctypes.byref(pt))
+        return pt.x, pt.y
+    finally:
+        if old:
+            user32.SetThreadDpiAwarenessContext(old)
+
+
+def _caret_info() -> GUITHREADINFO | None:
     hwnd = foreground_hwnd()
     info = _gui_info(hwnd) if hwnd else None
-    if not info or not info.hwndCaret:
+    return info if info and info.hwndCaret else None
+
+
+def caret_client_height() -> int | None:
+    """The caret's height in its window's own units (a line of text), if there is a caret."""
+    info = _caret_info()
+    h = info.rcCaret.bottom - info.rcCaret.top if info else 0
+    return h if h > 0 else None
+
+
+def caret_rect() -> tuple[int, int, int, int] | None:
+    """The system caret as (left, top, right, bottom) in screen pixels, if the app exposes one."""
+    info = _caret_info()
+    if info is None:
         return None
-    pt = wintypes.POINT(info.rcCaret.left, info.rcCaret.bottom)
-    if not user32.ClientToScreen(info.hwndCaret, ctypes.byref(pt)):
+    rc = info.rcCaret
+    if rc.left == rc.right == rc.top == rc.bottom == 0:
         return None
-    if pt.x == 0 and pt.y == 0:
+    top_left = client_to_screen(info.hwndCaret, rc.left, rc.top)
+    bottom_right = client_to_screen(info.hwndCaret, rc.right, rc.bottom)
+    if top_left is None or bottom_right is None:
         return None
-    return pt.x, pt.y
+    return top_left + bottom_right
+
+
+def caret_screen_pos() -> tuple[int, int] | None:
+    """Bottom-left of the system caret in screen pixels, if the app exposes one."""
+    r = caret_rect()
+    return (r[0], r[3]) if r else None
 
 
 def window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
